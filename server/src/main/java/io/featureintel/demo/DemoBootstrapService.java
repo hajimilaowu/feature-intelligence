@@ -1,0 +1,142 @@
+package io.featureintel.demo;
+
+import io.featureintel.feature.FeatureService;
+import io.featureintel.feature.FeatureService.CreateFeature;
+import io.featureintel.feature.FeatureStatus;
+import io.featureintel.git.CodeModule;
+import io.featureintel.git.CodeRepository;
+import io.featureintel.git.GitQueries;
+import io.featureintel.git.RepositoryService;
+import io.featureintel.git.ScanReport;
+import io.featureintel.git.ScanService;
+import io.featureintel.people.PersonService;
+import io.featureintel.project.BusinessDomain;
+import io.featureintel.project.Project;
+import io.featureintel.project.ProjectService;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.FileSystemUtils;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.*;
+
+/**
+ * Creates the "fintrade" demo project: mock git repositories, business domains, a feature catalog
+ * and dependencies, then scans everything. Some owners are left unset on purpose so the
+ * inference (from feature branches) is visible.
+ */
+@Service
+public class DemoBootstrapService {
+
+    public static final String PROJECT_KEY = "fintrade";
+
+    public record DemoSummary(String projectKey, List<ScanReport> scans, int features) {
+    }
+
+    private record FeatureSpec(String key, String name, String domain, String owner, String homeModule,
+                               String description, List<String> dependsOn) {
+    }
+
+    private static final List<FeatureSpec> FEATURES = List.of(
+            new FeatureSpec("FT-001", "互换交易", "交易业务", null, null, "利率互换、货币互换的交易录入、定价与生命周期管理",
+                    List.of("FT-002", "FT-003", "FT-005", "FT-006", "FT-007", "FT-008")),
+            new FeatureSpec("FT-002", "现金流", "资金业务", null, null, "交易现金流生成、轧差与结算日计算", List.of("FT-006")),
+            new FeatureSpec("FT-003", "交易台账", "交易业务", "li.na", "trade-core:trade-ledger", "交易台账登记、对账与查询", List.of("FT-006")),
+            new FeatureSpec("FT-004", "拆借", "资金业务", null, null, "同业拆借交易与展期", List.of("FT-002", "FT-007", "FT-008")),
+            new FeatureSpec("FT-005", "规则引擎", "公共能力", null, null, "交易校验与定价规则的配置化执行", List.of("FT-006")),
+            new FeatureSpec("FT-006", "公共框架", "公共能力", "chen.jie", "platform:common-framework", "通用基础设施：日历、审计、错误码", List.of()),
+            new FeatureSpec("FT-007", "授信", "公共能力", "zhao.lei", "platform:credit", "交易对手授信检查", List.of("FT-005")),
+            new FeatureSpec("FT-008", "额度", "公共能力", "huang.li", "platform:limit", "额度占用、释放与预警", List.of("FT-007")),
+            new FeatureSpec("FT-010", "账务", "资金业务", "zhou.tao", "treasury:accounting", "会计分录生成与总账对接", List.of("FT-002", "FT-003")));
+
+    private static final List<String> DOMAINS = List.of("交易业务", "资金业务", "公共能力");
+
+    private final ProjectService projects;
+    private final RepositoryService repositories;
+    private final ScanService scans;
+    private final FeatureService features;
+    private final PersonService people;
+    private final GitQueries git;
+    private final DemoProperties properties;
+    private final JdbcClient jdbc;
+
+    DemoBootstrapService(ProjectService projects, RepositoryService repositories, ScanService scans, FeatureService features,
+                         PersonService people, GitQueries git, DemoProperties properties, JdbcClient jdbc) {
+        this.projects = projects;
+        this.repositories = repositories;
+        this.scans = scans;
+        this.features = features;
+        this.people = people;
+        this.git = git;
+        this.properties = properties;
+        this.jdbc = jdbc;
+    }
+
+    public boolean exists() {
+        return projects.findByKey(PROJECT_KEY).isPresent();
+    }
+
+    /** Generates the demo. With {@code reset}, an existing demo project and its repositories are replaced. */
+    @Transactional
+    public DemoSummary bootstrap(boolean reset) {
+        Optional<Project> existing = projects.findByKey(PROJECT_KEY);
+        if (existing.isPresent()) {
+            if (!reset) {
+                return new DemoSummary(PROJECT_KEY, List.of(), features.list(existing.get().id()).size());
+            }
+            jdbc.sql("delete from project where id = ?").param(existing.get().id()).update();
+        }
+        Path dir = properties.directory().resolve(PROJECT_KEY);
+        try {
+            FileSystemUtils.deleteRecursively(dir);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        Map<String, Path> repoPaths = new DemoRepositoryGenerator(42L, Instant.now()).generate(dir);
+
+        Project project = projects.create(PROJECT_KEY, "金融交易系统（演示）",
+                "模拟的金融交易研发项目：3 个仓库、11 位虚构开发者，用于演示 Feature Intelligence。所有数据均为虚构。");
+        Map<String, BusinessDomain> domains = new LinkedHashMap<>();
+        for (int i = 0; i < DOMAINS.size(); i++) {
+            domains.put(DOMAINS.get(i), projects.ensureDomain(project.id(), DOMAINS.get(i), i));
+        }
+        repoPaths.forEach((name, path) -> repositories.register(PROJECT_KEY, name, path.toString(), List.of("develop")));
+
+        // People appear through git identities; resolve them up front so owners can be assigned.
+        for (DemoRepositoryGenerator.DemoPerson p : DemoRepositoryGenerator.PEOPLE) {
+            people.resolveIdentity(project.id(), p.email(), p.name());
+        }
+        for (FeatureSpec f : FEATURES) {
+            Long owner = f.owner() == null ? null
+                    : people.resolveOwnerReference(project.id(), f.owner() + "@demo.local").orElseThrow().id();
+            features.create(PROJECT_KEY, new CreateFeature(f.key(), f.name(), f.description(),
+                    domains.get(f.domain()).id(), owner, FeatureStatus.ACTIVE));
+        }
+        for (FeatureSpec f : FEATURES) {
+            for (String dep : f.dependsOn()) {
+                features.addDependency(PROJECT_KEY, f.key(), dep, null);
+            }
+        }
+
+        List<ScanReport> reports = scans.scanProject(PROJECT_KEY);
+
+        Map<String, Long> moduleIds = new HashMap<>();
+        for (CodeModule m : git.modules(project.id())) {
+            moduleIds.put(m.repositoryName() + ":" + m.path(), m.id());
+        }
+        for (FeatureSpec f : FEATURES) {
+            if (f.homeModule() != null) {
+                features.linkModule(PROJECT_KEY, f.key(), moduleIds.get(f.homeModule()));
+            }
+        }
+        return new DemoSummary(PROJECT_KEY, reports, features.list(project.id()).size());
+    }
+
+    public List<CodeRepository> repositories() {
+        return git.repositories(projects.getByKey(PROJECT_KEY).id());
+    }
+}

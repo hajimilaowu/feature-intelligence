@@ -1,0 +1,153 @@
+package io.featureintel.api;
+
+import io.featureintel.support.EmbeddedDatabase;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.Environment;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.StreamSupport;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** End-to-end test over HTTP against the generated demo project. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class DemoApiTest {
+
+    record Response(int status, JsonNode body) {
+    }
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) throws Exception {
+        registry.add("spring.datasource.url", EmbeddedDatabase::jdbcUrl);
+        registry.add("spring.datasource.username", EmbeddedDatabase::user);
+        registry.add("spring.datasource.password", EmbeddedDatabase::password);
+        Path demoDir = Files.createTempDirectory("fi-demo-api");
+        registry.add("fi.demo.enabled", () -> "true");
+        registry.add("fi.demo.directory", demoDir::toString);
+    }
+
+    @Autowired Environment environment;
+    final HttpClient http = HttpClient.newHttpClient();
+    final JsonMapper json = JsonMapper.builder().build();
+
+    Response call(String method, String path, String body, String... headers) throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create("http://localhost:" + environment.getProperty("local.server.port") + path))
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body))
+                .header("Content-Type", "application/json");
+        for (int i = 0; i < headers.length; i += 2) {
+            builder.header(headers[i], headers[i + 1]);
+        }
+        HttpResponse<String> res = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return new Response(res.statusCode(), res.body().isBlank() ? null : json.readTree(res.body()));
+    }
+
+    static List<JsonNode> list(JsonNode node) {
+        return StreamSupport.stream(node.spliterator(), false).toList();
+    }
+
+    @BeforeAll
+    void bootstrap() throws Exception {
+        Response r = call("POST", "/api/v1/demo/bootstrap?reset=true", null);
+        assertThat(r.status()).isEqualTo(200);
+    }
+
+    @Test
+    void featureMapShowsDomainsFeaturesAndOwners() throws Exception {
+        Response r = call("GET", "/api/v1/projects/fintrade/map", null);
+        assertThat(r.status()).isEqualTo(200);
+        JsonNode stats = r.body().get("stats");
+        assertThat(stats.get("repositories").asInt()).isEqualTo(3);
+        assertThat(stats.get("features").asInt()).isEqualTo(10);
+        assertThat(stats.get("draftFeatures").asInt()).isEqualTo(1);
+        assertThat(stats.get("people").asInt()).isEqualTo(11);
+
+        List<String> domains = list(r.body().get("domains")).stream().map(d -> d.get("name").asString()).toList();
+        assertThat(domains).contains("交易业务", "资金业务", "公共能力", "未归类");
+
+        JsonNode limit = list(r.body().get("modules")).stream()
+                .filter(m -> m.get("path").asString().equals("limit")).findFirst().orElseThrow();
+        assertThat(limit.get("maintainer").get("person").get("email").asString()).isEqualTo("zhao.lei@demo.local");
+        assertThat(list(limit.get("codeowners"))).extracting(o -> o.get("person").get("email").asString())
+                .contains("huang.li@demo.local");
+        assertThat(limit.get("maintainer").get("evidence").has("commits")).isTrue();
+    }
+
+    @Test
+    void crossRepositoryFeatureLinksBothBranches() throws Exception {
+        Response r = call("GET", "/api/v1/projects/fintrade/features/FT-001", null);
+        assertThat(r.status()).isEqualTo(200);
+        List<String> branches = list(r.body().get("branches")).stream()
+                .map(b -> b.get("repositoryName").asString() + ":" + b.get("branchName").asString()).toList();
+        assertThat(branches).contains("trade-core:feature/FT-001-swap-trade-v2", "platform:feature/FT-001-swap-limit-check");
+        assertThat(r.body().get("feature").get("ownerPersonId").isNull()).isFalse();
+    }
+
+    @Test
+    void branchContextIsolatesPersonalWork() throws Exception {
+        Response personal = call("GET", "/api/v1/context/branch?project=fintrade&repository=treasury&branch=feature/FT-002-cashflow-rounding", null);
+        assertThat(personal.status()).isEqualTo(200);
+        assertThat(personal.body().get("stage").asString()).isEqualTo("PERSONAL");
+        assertThat(personal.body().get("featureKey").asString()).isEqualTo("FT-002");
+
+        Response shared = call("GET", "/api/v1/context/branch?project=fintrade&repository=treasury&branch=develop", null);
+        assertThat(shared.body().get("stage").asString()).isEqualTo("SHARED");
+    }
+
+    @Test
+    void featureCrudWithOptimisticLockingAndProblemDetails() throws Exception {
+        Response created = call("POST", "/api/v1/projects/fintrade/features",
+                "{\"key\":\"FT-101\",\"name\":\"API 测试功能\",\"description\":\"created by test\"}");
+        assertThat(created.status()).isEqualTo(201);
+        int version = created.body().get("version").asInt();
+
+        Response updated = call("PATCH", "/api/v1/projects/fintrade/features/FT-101", "{\"name\":\"改名\"}",
+                "If-Match", String.valueOf(version));
+        assertThat(updated.status()).isEqualTo(200);
+        assertThat(updated.body().get("name").asString()).isEqualTo("改名");
+
+        Response stale = call("PATCH", "/api/v1/projects/fintrade/features/FT-101", "{\"name\":\"冲突\"}",
+                "If-Match", String.valueOf(version));
+        assertThat(stale.status()).isEqualTo(409);
+
+        Response dep = call("POST", "/api/v1/projects/fintrade/features/FT-101/dependencies", "{\"dependsOn\":\"FT-001\"}");
+        assertThat(dep.status()).isIn(200, 201);
+
+        Response duplicate = call("POST", "/api/v1/projects/fintrade/features", "{\"key\":\"FT-101\",\"name\":\"x\"}");
+        assertThat(duplicate.status()).isEqualTo(409);
+
+        Response invalid = call("POST", "/api/v1/projects/fintrade/features", "{\"key\":\"not valid\",\"name\":\"x\"}");
+        assertThat(invalid.status()).isEqualTo(400);
+        assertThat(invalid.body().get("detail").asString()).isNotBlank();
+
+        Response missing = call("GET", "/api/v1/projects/fintrade/features/FT-999", null);
+        assertThat(missing.status()).isEqualTo(404);
+        assertThat(missing.body().get("status").asInt()).isEqualTo(404);
+    }
+
+    @Test
+    void myFeaturesFilterByOwner() throws Exception {
+        long zhangWei = list(call("GET", "/api/v1/projects/fintrade/people", null).body()).stream()
+                .filter(p -> p.get("primaryEmail").asString().equals("zhang.wei@demo.local"))
+                .findFirst().orElseThrow().get("id").asLong();
+        Response r = call("GET", "/api/v1/projects/fintrade/features?owner=" + zhangWei, null);
+        assertThat(r.status()).isEqualTo(200);
+        List<JsonNode> mine = new ArrayList<>(list(r.body()));
+        assertThat(mine).isNotEmpty().allSatisfy(f -> assertThat(f.get("ownerPersonId").asLong()).isEqualTo(zhangWei));
+    }
+}

@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: feature-intelligence
+  datasource:
+    url: ${FI_DB_URL:jdbc:postgresql://localhost:5432/feature_intelligence}
+    username: ${FI_DB_USER:fi}
+    password: ${FI_DB_PASSWORD:fi}
+  flyway:
+    enabled: true
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: ${FI_PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+fi:
+  git:
+    workspace: ${FI_WORKSPACE:${java.io.tmpdir}/feature-intelligence}
+  demo:
+    enabled: ${FI_DEMO_ENABLED:false}
+    bootstrap-on-start: ${FI_DEMO_BOOTSTRAP:false}
+    directory: ${FI_DEMO_DIR:${java.io.tmpdir}/feature-intelligence-demo}
