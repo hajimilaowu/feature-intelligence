@@ -6,6 +6,8 @@ public enum Source {
     GIT,
     BRANCH_NAME,
     COMMIT_HISTORY,
+    /** A ticket or feature key written in commit messages on the shared branch ("HR-42 岗位导出"). */
+    COMMIT_MESSAGE,
     CODEOWNERS,
     REVIEW_TRAILER,
     DEMO_SEED,

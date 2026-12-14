@@ -38,7 +38,175 @@ public class GitReader {
     private record Listing(String head, List<String> files) {
     }
 
+    private record EndpointIndex(String head, List<EndpointExtractor.Endpoint> endpoints) {
+    }
+
+    /** Larger source files are not read for endpoints; controllers are rarely that big. */
+    private static final long MAX_SOURCE_BYTES = 512 * 1024;
+    /** How far back {@link #commitsMentioning} looks on the reference branch. */
+    static final int MENTION_SCAN_LIMIT = 5000;
+
     private final Map<Long, Listing> listings = new ConcurrentHashMap<>();
+    private final Map<Long, EndpointIndex> endpointIndexes = new ConcurrentHashMap<>();
+
+    /**
+     * HTTP endpoints declared in the repository's main source code at the reference branch, cached per head commit.
+     */
+    public List<EndpointExtractor.Endpoint> endpoints(CodeRepository repository) {
+        return withRepository(repository, List.of(), (repo, head) -> {
+            EndpointIndex cached = endpointIndexes.get(repository.id());
+            if (cached != null && cached.head().equals(head.getName())) {
+                return cached.endpoints();
+            }
+            List<EndpointExtractor.Endpoint> found = new ArrayList<>();
+            try (RevWalk walk = new RevWalk(repo); TreeWalk tw = new TreeWalk(repo)) {
+                tw.addTree(walk.parseCommit(head).getTree());
+                tw.setRecursive(true);
+                while (tw.next()) {
+                    String path = tw.getPathString();
+                    if (!EndpointExtractor.isCandidate(path)) {
+                        continue;
+                    }
+                    var loader = repo.open(tw.getObjectId(0));
+                    if (loader.getSize() > MAX_SOURCE_BYTES) {
+                        continue;
+                    }
+                    String source = new String(loader.getBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    found.addAll(EndpointExtractor.extract(path, source));
+                }
+            }
+            List<EndpointExtractor.Endpoint> result = List.copyOf(found);
+            endpointIndexes.put(repository.id(), new EndpointIndex(head.getName(), result));
+            return result;
+        });
+    }
+
+    /**
+     * Commits on the reference branch whose message mentions {@code text} (case-insensitive, for ticket ids such as
+     * PAY-321), newest first, with the files each changed.
+     */
+    public List<PathCommit> commitsMentioning(CodeRepository repository, String text, int limit) {
+        String needle = text.toLowerCase(Locale.ROOT);
+        return withRepository(repository, List.of(), (repo, head) -> {
+            List<PathCommit> result = new ArrayList<>();
+            try (Git git = new Git(repo);
+                 RevWalk walk = new RevWalk(repo);
+                 DiffFormatter df = new DiffFormatter(DisabledOutputStream.INSTANCE)) {
+                df.setRepository(repo);
+                df.setDetectRenames(false);
+                int seen = 0;
+                for (RevCommit c : git.log().add(head).call()) {
+                    if (++seen > MENTION_SCAN_LIMIT || result.size() >= limit) {
+                        break;
+                    }
+                    if (!mentions(c.getFullMessage(), needle)) {
+                        continue;
+                    }
+                    RevCommit parsed = walk.parseCommit(c.getId());
+                    result.add(new PathCommit(c.getName(), c.getAuthorIdent().getName(),
+                            c.getAuthorIdent().getEmailAddress().toLowerCase(Locale.ROOT),
+                            c.getAuthorIdent().getWhenAsInstant(), c.getShortMessage(), parsed.getParentCount() == 0,
+                            changedFiles(df, walk, c)));
+                }
+            } catch (GitAPIException e) {
+                throw new IllegalStateException("git log failed for " + repository.name() + ": " + e.getMessage(), e);
+            }
+            return result;
+        });
+    }
+
+    private record TextSearches(String head, Map<String, List<String>> byNeedle) {
+    }
+
+    private static final Set<String> TEXT_EXTENSIONS = Set.of("java", "kt", "scala", "groovy", "ts", "tsx", "js", "jsx",
+            "vue", "svelte", "html", "htm", "json", "yml", "yaml", "properties", "xml", "md", "sql", "py", "go", "cs", "rb",
+            "php", "swift", "dart", "txt", "ftl", "jsp");
+    private static final int MAX_CACHED_SEARCHES = 200;
+    private final Map<Long, TextSearches> textSearches = new ConcurrentHashMap<>();
+
+    /**
+     * Files at the reference branch whose text contains {@code needle} (case-insensitive): page titles, menu entries,
+     * messages and comments carry the business names people use ("岗位管理"). Source and resource files only, tests
+     * left out, at most {@code limit} paths. Cached per head commit.
+     */
+    public List<String> filesContaining(CodeRepository repository, String needle, int limit) {
+        String lowerNeedle = needle.toLowerCase(Locale.ROOT);
+        return withRepository(repository, List.of(), (repo, head) -> {
+            TextSearches cache = textSearches.compute(repository.id(), (id, old) ->
+                    old != null && old.head().equals(head.getName()) ? old : new TextSearches(head.getName(), new ConcurrentHashMap<>()));
+            List<String> cached = cache.byNeedle().get(lowerNeedle);
+            if (cached != null) {
+                return cached.stream().limit(limit).toList();
+            }
+            byte[] needleBytes = lowerNeedle.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            List<String> found = new ArrayList<>();
+            try (RevWalk walk = new RevWalk(repo); TreeWalk tw = new TreeWalk(repo)) {
+                tw.addTree(walk.parseCommit(head).getTree());
+                tw.setRecursive(true);
+                while (tw.next() && found.size() < 100) {
+                    String path = tw.getPathString();
+                    String lowerPath = path.toLowerCase(Locale.ROOT);
+                    int dot = lowerPath.lastIndexOf('.');
+                    if (dot < 0 || !TEXT_EXTENSIONS.contains(lowerPath.substring(dot + 1)) || lowerPath.contains("/test/")
+                            || lowerPath.contains("node_modules/") || lowerPath.contains("/dist/")) {
+                        continue;
+                    }
+                    var loader = repo.open(tw.getObjectId(0));
+                    if (loader.getSize() > MAX_SOURCE_BYTES) {
+                        continue;
+                    }
+                    byte[] bytes = loader.getBytes();
+                    if (containsIgnoreCase(bytes, needleBytes, lowerNeedle)) {
+                        found.add(path);
+                    }
+                }
+            }
+            if (cache.byNeedle().size() >= MAX_CACHED_SEARCHES) {
+                cache.byNeedle().clear();
+            }
+            List<String> result = List.copyOf(found);
+            cache.byNeedle().put(lowerNeedle, result);
+            return result.stream().limit(limit).toList();
+        });
+    }
+
+    /** Raw byte search first (cheap, exact for CJK); a decoded case-insensitive check only for ASCII needles. */
+    private static boolean containsIgnoreCase(byte[] haystack, byte[] needle, String lowerNeedle) {
+        if (indexOf(haystack, needle) >= 0) {
+            return true;
+        }
+        boolean ascii = lowerNeedle.chars().allMatch(c -> c < 128);
+        return ascii && new String(haystack, java.nio.charset.StandardCharsets.UTF_8).toLowerCase(Locale.ROOT).contains(lowerNeedle);
+    }
+
+    private static int indexOf(byte[] haystack, byte[] needle) {
+        outer:
+        for (int i = 0; i <= haystack.length - needle.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) {
+                    continue outer;
+                }
+            }
+            return i;
+        }
+        return -1;
+    }
+
+    /** "PAY-32" must not match inside "PAY-321". */
+    private static boolean mentions(String message, String needle) {
+        String lower = message.toLowerCase(Locale.ROOT);
+        int at = lower.indexOf(needle);
+        while (at >= 0) {
+            int end = at + needle.length();
+            boolean before = at == 0 || !Character.isLetterOrDigit(lower.charAt(at - 1));
+            boolean after = end >= lower.length() || !Character.isLetterOrDigit(lower.charAt(end));
+            if (before && after) {
+                return true;
+            }
+            at = lower.indexOf(needle, at + 1);
+        }
+        return false;
+    }
 
     /** All file paths at the repository's reference branch, or an empty list when the clone is missing. */
     public List<String> files(CodeRepository repository) {

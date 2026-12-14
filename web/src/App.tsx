@@ -4,18 +4,19 @@ import type { FeatureMap, Project, SessionInfo, Viewer } from './types';
 import { FeatureMapPage } from './pages/FeatureMapPage';
 import { MyFeaturesPage } from './pages/MyFeaturesPage';
 import { NotificationsPage } from './pages/NotificationsPage';
-import { LookupBox } from './components/LookupBox';
+import { FindOwnerPage } from './pages/FindOwnerPage';
 
-type Tab = 'map' | 'mine' | 'notifications';
+type Tab = 'find' | 'map' | 'mine' | 'notifications';
 
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'find', label: '找负责人' },
   { id: 'map', label: '项目功能地图' },
   { id: 'mine', label: '我的 Feature' },
   { id: 'notifications', label: '变更通知中心' },
 ];
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('map');
+  const [tab, setTab] = useState<Tab>('find');
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [project, setProject] = useState<string | null>(null);
   const [map, setMap] = useState<FeatureMap | null>(null);
@@ -149,8 +150,9 @@ export default function App() {
           !error && <p className="muted">加载中…</p>
         ) : (
           <>
-            <LookupBox key={map.project.key} project={map.project.key} />
-            {tab === 'map' ? (
+            {tab === 'find' ? (
+              <FindOwnerPage key={map.project.key} project={map.project.key} />
+            ) : tab === 'map' ? (
               <FeatureMapPage map={map} onChanged={loadMap} />
             ) : tab === 'mine' ? (
               <MyFeaturesPage map={map} viewer={viewer} onChanged={loadMap} />

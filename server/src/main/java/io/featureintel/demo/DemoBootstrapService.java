@@ -119,6 +119,8 @@ public class DemoBootstrapService {
         // People appear through git identities; resolve them up front so owners can be assigned.
         for (DemoRepositoryGenerator.DemoPerson p : DemoRepositoryGenerator.PEOPLE) {
             people.resolveIdentity(project.id(), p.email(), p.name());
+            // Fictional work-chat handles, so the demo shows how a lookup leads to a direct message.
+            people.setChatHandleByEmail(p.email(), p.email().substring(0, p.email().indexOf('@')));
         }
         for (FeatureSpec f : FEATURES) {
             Long owner = f.owner() == null ? null

@@ -149,3 +149,35 @@ a.button {
 .test-plan ol { margin: 0 0 6px; padding-left: 20px; }
 .test-plan .badge { margin-left: 4px; }
 .test-plan pre { background: #f4f5f7; border-radius: 6px; padding: 6px 8px; overflow-x: auto; margin: 4px 0; font-size: 12px; }
+
+/* Find-owner landing page */
+.find { max-width: 760px; margin: 24px auto 32px; }
+.find-title { font-size: 24px; margin: 0 0 6px; text-align: center; }
+.find-lead { text-align: center; margin: 0 0 16px; }
+.find-form { display: flex; gap: 8px; align-items: stretch; }
+.find-form textarea { flex: 1; min-width: 0; font: inherit; font-size: 17px; line-height: 1.4; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; resize: vertical; min-height: 52px; background: var(--surface); }
+.find-form textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.find-form button { font-size: 16px; padding: 0 22px; border-radius: 10px; }
+.find .examples { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 10px 0 0; justify-content: center; }
+.find-result { margin-top: 20px; }
+.find-result .answer { font-size: 15px; margin: 0 0 12px; }
+.find-empty { background: var(--surface); border: 1px dashed var(--border); border-radius: 10px; padding: 14px; }
+.contact + .contact { margin-top: 10px; }
+.contact { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.contact.main { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
+.contact-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.contact-label { color: var(--muted); font-size: 13px; }
+.contact-name { font-size: 18px; font-weight: 600; }
+.contact-reason { margin: 4px 0 8px; color: var(--muted); }
+.contact-ways { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.find-features { margin: 16px 0 0; }
+.find-features h3 { font-size: 14px; margin: 0 0 4px; color: var(--muted); }
+.find-features ul, .find-hints { margin: 10px 0 0; padding-left: 18px; }
+.find-features li { margin: 4px 0; }
+.find-features p { margin: 2px 0 0; }
+.find-details { margin-top: 14px; }
+.find-details summary { cursor: pointer; color: var(--accent); }
+.chat-handle { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 0 0 16px; }
+.inline-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.inline-form input { font: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-width: 200px; }
+@media (max-width: 600px) { .find-form { flex-direction: column; } .find-form button { padding: 10px; } }

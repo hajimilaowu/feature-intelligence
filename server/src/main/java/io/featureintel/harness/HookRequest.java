@@ -13,10 +13,16 @@ import java.util.List;
  * @param files      repository-relative paths changed by the tool call (PostToolUse)
  * @param source     SessionStart source (startup, resume, clear, compact, fork)
  * @param reason     SessionEnd reason
+ * @param chatHandle the developer's work-chat handle from their plugin config, so lookups can say how to reach them
  */
 public record HookRequest(String tool, String event, String sessionId, String project, Repo repository,
                           String userEmail, String model, String source, String toolName, List<String> files,
-                          String reason) {
+                          String reason, String chatHandle) {
+
+    public HookRequest(String tool, String event, String sessionId, String project, Repo repository, String userEmail,
+                       String model, String source, String toolName, List<String> files, String reason) {
+        this(tool, event, sessionId, project, repository, userEmail, model, source, toolName, files, reason, null);
+    }
 
     /**
      * @param root      absolute path of the local clone

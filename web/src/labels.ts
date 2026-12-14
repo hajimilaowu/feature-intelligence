@@ -18,9 +18,11 @@ export const sourceLabel: Record<Source, string> = {
   GIT: 'Git',
   BRANCH_NAME: '分支名',
   COMMIT_HISTORY: '提交历史',
+  COMMIT_MESSAGE: '提交说明里的工单号',
   CODEOWNERS: 'CODEOWNERS',
   REVIEW_TRAILER: '评审记录',
   DEMO_SEED: '演示数据',
+  HARNESS: 'AI 工具',
 };
 
 export const branchKindLabel: Record<BranchKind, string> = {
@@ -110,6 +112,8 @@ export function shortTime(iso: string): string {
 
 export const lookupRoleLabel: Record<string, string> = {
   FEATURE_OWNER: 'Feature 负责人',
+  TICKET_AUTHOR: '做过这个工单',
+  CODE_AUTHOR: '写了这段代码',
   MAINTAINER: '维护人',
   CODEOWNER: 'CODEOWNERS',
   CONTRIBUTOR: '主要贡献者',

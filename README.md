@@ -5,7 +5,7 @@ ownership and cross-feature impact up to date automatically, so developers can f
 
 以 Feature 为中心的轻量 AI 研发协作工作台：自动维护项目功能地图、负责人和上下游影响，让开发者上班更省心。
 
-**Status:** phase 4 (OIDC sign-in, GitHub webhook signatures, owner and history lookup, test impact analysis, OpenCode and Pi, deployment guide) on top of phase 3 (change-impact analysis and notifications for merges into integration branches, CI status, Git/CI webhooks, API tokens), phase 2 (AI harness integration for Claude Code and Codex) and phase 1 (Git integration, feature management, project feature map) — see [docs/PHASE-1.md](docs/PHASE-1.md) … [docs/PHASE-4.md](docs/PHASE-4.md).
+**Status:** find-the-owner (see [docs/FIND-OWNER.md](docs/FIND-OWNER.md)): anyone can ask who to message about a feature, a screen name, an API, a stack trace or a ticket — from the website's search box, from `/who` or the `find_owner` tool inside Claude Code / Codex / OpenCode, or with `fi-hook.py who` — and gets a person, a backup and their work-chat handle. Before that, phase 4 (OIDC sign-in, GitHub webhook signatures, owner and history lookup, test impact analysis, OpenCode and Pi, deployment guide) on top of phase 3 (change-impact analysis and notifications for merges into integration branches, CI status, Git/CI webhooks, API tokens), phase 2 (AI harness integration for Claude Code and Codex) and phase 1 (Git integration, feature management, project feature map) — see [docs/PHASE-1.md](docs/PHASE-1.md) … [docs/PHASE-4.md](docs/PHASE-4.md).
 
 ## Quick start
 
@@ -63,14 +63,18 @@ prompts, replies and transcripts never leave the machine. Details: [docs/PHASE-2
 | --- | --- |
 | `GET /api/v1/session` | How people sign in and who is signed in |
 | `GET /api/v1/projects/{key}/me` | The signed-in person in this project, matched by email |
-| `GET /api/v1/projects/{key}/lookup?q=` | Ask who owns, recently changed or depends on a feature, module or file |
+| `GET /api/v1/projects/{key}/lookup?q=` | Ask who owns, recently changed or depends on a feature, module or file (up to 200 characters) |
+| `POST /api/v1/projects/{key}/lookup` `{q}` | The same for long questions such as a pasted stack trace (up to 8000 characters); the result has `contacts` (who to message, with a backup) and `features` |
+| `POST /api/v1/harness/lookup` `{project?, repository?, question}` | Lookup for AI tools and the `who` command (API token); returns plain `text` plus the full result |
+| `GET /api/v1/contact` | Name of the work-chat app shown on the page (`fi.contact.chat-name`) |
+| `PUT /api/v1/projects/{key}/people/{id}/contact` `{chatHandle}` | Set your own work-chat handle (with sign-in on, only your own) |
 | `GET /api/v1/projects/{key}/lookup/examples` | Example questions built from the project's own classes, modules and features |
 | `GET /api/v1/changes/{eventId}/tests` | Tests to run for a merged change, with reasons and Maven commands |
 | `GET /api/v1/projects/{key}/map` | Feature map grouped by business domain, with module ownership |
 | `GET /api/v1/context/branch?project=&repository=&branch=` | Feature context for a branch (for AI harness hooks) |
 | `POST /api/v1/harness/hooks` | Hook events from Claude Code / Codex / OpenCode / Pi (SessionStart returns the context to inject) |
 | `POST /api/v1/harness/context` | Preview the context a new session would get, without recording |
-| `GET /api/v1/projects/{key}/harness/sessions?feature=&person=` | Recent AI sessions with edited files and modules |
+| `GET /api/v1/projects/{key}/harness/sessions?feature=&person=` | Recent AI sessions with edited files and modules (with sign-in on, only your own) |
 | `GET /api/v1/harness/fi-hook.py` | Download the local hook adapter |
 | `/api/v1/projects/{key}/features[/{featureKey}]` | Feature CRUD, links, dependencies, baselines |
 | `POST /api/v1/ownership/{id}/confirm` · `/reject` | Confirm or reject an inferred owner |

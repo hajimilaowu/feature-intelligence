@@ -3,7 +3,6 @@ import { api } from '../api';
 import type { FeatureDetail, PersonRef } from '../types';
 import { branchKindLabel, branchStage } from '../labels';
 import { ConfirmationBadge, StatusBadge } from './Badges';
-import { AiSessions } from './AiSessions';
 
 interface Props {
   project: string;
@@ -148,13 +147,6 @@ export function FeatureDetailPanel({ project, featureKey, people, onClose, onCha
           )}
         </div>
       </div>
-
-      <h4>最近的 AI 会话</h4>
-      <AiSessions
-        project={project}
-        featureKey={f.key}
-        emptyText="还没有人在这个 Feature 的分支上用接入的 AI 工具工作过。"
-      />
     </section>
   );
 }

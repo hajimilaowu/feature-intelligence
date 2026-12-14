@@ -3,6 +3,7 @@ import type {
   ChangeNotification,
   ChangeView,
   CodeRepository,
+  ContactSettings,
   Feature,
   FeatureDetail,
   FeatureMap,
@@ -102,8 +103,16 @@ export const api = {
       body: JSON.stringify(change),
     }),
   notificationHistory: (id: number) => request<NotificationTransition[]>(`/api/v1/notifications/${id}/history`),
+  /** Posted, so a pasted stack trace fits. */
   lookup: (project: string, q: string) =>
-    request<LookupResult>(`/api/v1/projects/${p(project)}/lookup?q=${encodeURIComponent(q)}`),
+    request<LookupResult>(`/api/v1/projects/${p(project)}/lookup`, { method: 'POST', body: JSON.stringify({ q }) }),
+  people: (project: string) => request<PersonInfo[]>(`/api/v1/projects/${p(project)}/people`),
+  contactSettings: () => request<ContactSettings>('/api/v1/contact'),
+  setChatHandle: (project: string, personId: number, chatHandle: string) =>
+    request<PersonInfo>(`/api/v1/projects/${p(project)}/people/${personId}/contact`, {
+      method: 'PUT',
+      body: JSON.stringify({ chatHandle }),
+    }),
   lookupExamples: (project: string) => request<string[]>(`/api/v1/projects/${p(project)}/lookup/examples`),
   testPlan: (eventId: number) => request<TestPlan>(`/api/v1/changes/${eventId}/tests`),
   bootstrapDemo: () => request<unknown>('/api/v1/demo/bootstrap', { method: 'POST' }),
