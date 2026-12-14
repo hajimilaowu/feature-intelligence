@@ -16,6 +16,9 @@ import java.util.List;
  * Requires an API token on the endpoints machines call: AI tool hooks and git/CI webhooks. The token is read from
  * {@code Authorization: Bearer}, {@code X-FI-Token}, {@code X-Gitlab-Token} (GitLab's secret token field) or a
  * {@code token} query parameter (for CI systems that only allow a URL).
+ * <p>
+ * GitHub webhooks cannot send a custom header; they sign the body instead. When {@code fi.security.github-webhook-secret}
+ * is set, a webhook call carrying {@code X-Hub-Signature-256} is accepted if, and only if, the signature matches.
  */
 @Component
 class IngestAuthFilter extends OncePerRequestFilter {
@@ -39,23 +42,45 @@ class IngestAuthFilter extends OncePerRequestFilter {
         if (properties.ingestAuth() == SecurityProperties.IngestAuth.OFF) {
             return true;
         }
-        String path = request.getRequestURI().substring(request.getContextPath().length());
+        String path = path(request);
         return PROTECTED.stream().noneMatch(p -> p.endsWith("/") ? path.startsWith(p) : path.equals(p));
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        String signature = request.getHeader("X-Hub-Signature-256");
+        if (signature != null && properties.githubWebhookSecret() != null && path(request).startsWith("/api/v1/webhooks/")) {
+            CachedBodyRequest cached = CachedBodyRequest.of(request);
+            if (cached == null) {
+                response.sendError(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
+                return;
+            }
+            if (GithubSignature.valid(properties.githubWebhookSecret(), cached.body(), signature)) {
+                chain.doFilter(cached, response);
+                return;
+            }
+            reject(response, "The X-Hub-Signature-256 signature does not match the configured GitHub webhook secret.");
+            return;
+        }
         if (tokens.verify(token(request))) {
             chain.doFilter(request, response);
             return;
         }
+        reject(response, "A valid API token is required. Create one with POST /api/v1/admin/tokens.");
+    }
+
+    private static String path(HttpServletRequest request) {
+        return request.getRequestURI().substring(request.getContextPath().length());
+    }
+
+    private static void reject(HttpServletResponse response, String detail) throws IOException {
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setHeader("WWW-Authenticate", "Bearer");
         response.setContentType("application/problem+json");
         response.setCharacterEncoding("UTF-8");
         response.getWriter().write("""
-                {"type":"about:blank","title":"Unauthorized","status":401,"detail":"A valid API token is required. Create one with POST /api/v1/admin/tokens."}""");
+                {"type":"about:blank","title":"Unauthorized","status":401,"detail":"%s"}""".formatted(detail));
     }
 
     static String token(HttpServletRequest request) {

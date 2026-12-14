@@ -191,7 +191,8 @@ function mockFetch(handler: Handler) {
         headers: init?.headers as Record<string, string> | undefined,
         body: typeof init?.body === 'string' ? init.body : undefined,
       });
-      const body = handler(url, init);
+      let body = handler(url, init);
+      if (body === undefined && url === '/api/v1/session') body = { login: 'OFF', user: null, loginUrl: null, logoutUrl: null };
       if (body === undefined) return new Response('{"detail":"not found"}', { status: 404 });
       return new Response(JSON.stringify(body), { status: 200 });
     }),
@@ -324,5 +325,62 @@ describe('App', () => {
     expect(patch.headers?.['If-Match']).toBe('3');
     expect(JSON.parse(patch.body ?? '{}')).toEqual({ status: 'IGNORED', note: '互换不使用新的 DSL', actorPersonId: 1 });
     expect(await screen.findByRole('tab', { name: '已忽略 1' })).toBeInTheDocument();
+  });
+
+  it('asks people to sign in when the server uses company login', async () => {
+    const calls = mockFetch((url) =>
+      url === '/api/v1/session'
+        ? { login: 'OIDC', user: null, loginUrl: '/oauth2/authorization/oidc', logoutUrl: '/logout' }
+        : undefined,
+    );
+    render(<App />);
+    const link = await screen.findByRole('link', { name: '用公司账号登录' });
+    expect(link).toHaveAttribute('href', '/oauth2/authorization/oidc');
+    // Nothing else is requested before signing in.
+    expect(calls.map((c) => c.url)).toEqual(['/api/v1/session']);
+  });
+
+  it('uses the signed-in person instead of a picker and sends the CSRF token on changes', async () => {
+    document.cookie = 'XSRF-TOKEN=csrf-123';
+    const calls = mockFetch((url, init) => {
+      if (url === '/api/v1/session')
+        return {
+          login: 'OIDC',
+          user: { subject: 's1', name: '张伟', email: 'zhang.wei@demo.local' },
+          loginUrl: '/oauth2/authorization/oidc',
+          logoutUrl: '/logout',
+        };
+      if (url === '/api/v1/projects/fintrade/me')
+        return { id: 1, projectId: 1, displayName: '张伟', primaryEmail: 'zhang.wei@demo.local', emails: [] };
+      return defaultHandler(url, init);
+    });
+    render(<App />);
+    expect(await screen.findByText('退出')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: '我的 Feature' }));
+    expect(await screen.findByRole('list', { name: '我负责的 Feature' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: '选择你自己' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('tab', { name: '变更通知中心' }));
+    await screen.findByRole('list', { name: '变更通知' });
+    await userEvent.click(screen.getByRole('button', { name: '开始处理' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    expect(calls.find((c) => c.method === 'PATCH')!.headers?.['X-XSRF-TOKEN']).toBe('csrf-123');
+    expect(calls.filter((c) => c.method === 'GET').every((c) => c.headers?.['X-XSRF-TOKEN'] === undefined)).toBe(true);
+    document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+  });
+
+  it('shows others\' notifications to a signed-in person without letting them handle them', async () => {
+    mockFetch((url, init) => {
+      if (url === '/api/v1/session')
+        return { login: 'OIDC', user: { subject: 's2', name: '新同事', email: 'new@demo.local' }, loginUrl: '/x', logoutUrl: '/logout' };
+      if (url === '/api/v1/projects/fintrade/me') return undefined; // no commits with this email yet
+      return defaultHandler(url, init);
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: '变更通知中心' }));
+    await screen.findByRole('list', { name: '变更通知' });
+    expect(screen.getByText(/还没有出现在这个项目的提交里/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '开始处理' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '查看记录' })).toBeInTheDocument();
   });
 });

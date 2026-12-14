@@ -127,3 +127,8 @@ th { font-weight: 600; color: var(--muted); background: #fafbfc; }
 .ci-failure { background: var(--bad-soft); color: var(--bad); }
 .ci-pending { background: var(--warn-soft); color: var(--warn); }
 .nowrap { white-space: nowrap; }
+.user { display: flex; align-items: center; gap: 8px; }
+a.button {
+  display: inline-block; text-decoration: none; background: var(--accent); color: #fff; border-radius: 6px; padding: 6px 14px;
+}
+.sign-in { max-width: 560px; }

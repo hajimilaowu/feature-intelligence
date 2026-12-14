@@ -6,6 +6,7 @@ import type {
   CiState,
   CodeRepository,
   FeatureMap,
+  Viewer,
   NotificationStatus,
   NotificationTransition,
 } from '../types';
@@ -62,12 +63,14 @@ function actionsFor(status: NotificationStatus): Action[] {
 interface CardProps {
   notification: ChangeNotification;
   me: number | null;
+  /** Signed in, only one's own notifications can be handled. */
+  canAct: boolean;
   showRecipient: boolean;
   onMoved: (n: ChangeNotification) => void;
   onStale: () => void;
 }
 
-function NotificationCard({ notification: n, me, showRecipient, onMoved, onStale }: CardProps) {
+function NotificationCard({ notification: n, me, canAct, showRecipient, onMoved, onStale }: CardProps) {
   const [pending, setPending] = useState<Action | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -166,7 +169,7 @@ function NotificationCard({ notification: n, me, showRecipient, onMoved, onStale
         </div>
       ) : (
         <div className="actions">
-          {actionsFor(n.status).map((a) => (
+          {canAct && actionsFor(n.status).map((a) => (
             <button key={a.to} className={a.primary ? '' : 'secondary'} onClick={() => click(a)} disabled={busy}>
               {a.label}
             </button>
@@ -257,9 +260,10 @@ function RecentChanges({ changes, repos }: { changes: ChangeView[]; repos: CodeR
   );
 }
 
-export function NotificationsPage({ map }: { map: FeatureMap }) {
+export function NotificationsPage({ map, viewer }: { map: FeatureMap; viewer: Viewer }) {
   const project = map.project.key;
   const [me, setMe] = useState<number | null>(() => {
+    if (viewer.signedIn) return viewer.personId;
     const saved = Number(localStorage.getItem(STORAGE_KEY));
     return map.people.some((p) => p.id === saved) ? saved : null;
   });
@@ -288,6 +292,7 @@ export function NotificationsPage({ map }: { map: FeatureMap }) {
   const pick = (value: string) => {
     const id = value ? Number(value) : null;
     setMe(id);
+    if (viewer.signedIn) return;
     if (id) localStorage.setItem(STORAGE_KEY, String(id));
     else localStorage.removeItem(STORAGE_KEY);
   };
@@ -304,16 +309,27 @@ export function NotificationsPage({ map }: { map: FeatureMap }) {
   return (
     <div>
       <label className="picker">
-        我是：
-        <select value={me ?? ''} onChange={(e) => pick(e.target.value)} aria-label="选择你自己">
+        {viewer.signedIn ? '查看：' : '我是：'}
+        <select
+          value={me ?? ''}
+          onChange={(e) => pick(e.target.value)}
+          aria-label={viewer.signedIn ? '查看谁的通知' : '选择你自己'}
+        >
           <option value="">所有人（查看项目里的全部通知）</option>
           {map.people.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name}（{p.email}）
+              {p.id === viewer.personId ? `我（${p.name}）` : `${p.name}（${p.email}）`}
             </option>
           ))}
         </select>
       </label>
+      {viewer.signedIn && (
+        <p className="muted">
+          {viewer.personId == null
+            ? `你的登录邮箱 ${viewer.email ?? ''} 还没有出现在这个项目的提交里，可以查看通知，但不会有发给你的通知。`
+            : '可以查看别人的通知，但只能处理发给你自己的。'}
+        </p>
+      )}
       <p className="muted">
         有人把代码合入集成分支时，系统按依赖关系、共享模块、模块维护人和正在开发的分支找出受影响的人，作者本人不会收到。
         回滚会自动关闭还没处理的通知。
@@ -342,7 +358,15 @@ export function NotificationsPage({ map }: { map: FeatureMap }) {
       ) : (
         <ul className="notifications" aria-label="变更通知">
           {shown.map((n) => (
-            <NotificationCard key={n.id} notification={n} me={me} showRecipient={me == null} onMoved={replace} onStale={load} />
+            <NotificationCard
+              key={n.id}
+              notification={n}
+              me={me}
+              canAct={!viewer.signedIn || n.recipient.id === viewer.personId}
+              showRecipient={me == null}
+              onMoved={replace}
+              onStale={load}
+            />
           ))}
         </ul>
       )}

@@ -33,7 +33,11 @@ class WebhookController {
     }
 
     @PostMapping("/git")
-    GitHookResult push(@RequestBody Map<String, Object> payload) {
+    GitHookResult push(@RequestBody Map<String, Object> payload,
+                       @RequestHeader(value = "X-GitHub-Event", required = false) String githubEvent) {
+        if ("ping".equals(githubEvent)) { // sent once when a GitHub webhook is created
+            return new GitHookResult(List.of());
+        }
         List<CodeRepository> repos = locate(payload);
         return new GitHookResult(repos.stream().map(r -> scans.scan(r.id())).toList());
     }

@@ -242,3 +242,33 @@ export interface NotificationTransition {
   note: string | null;
   at: string;
 }
+
+export interface SignedInUser {
+  subject: string;
+  name: string;
+  email: string | null;
+}
+
+export interface SessionInfo {
+  login: 'OFF' | 'OIDC';
+  user: SignedInUser | null;
+  loginUrl: string | null;
+  logoutUrl: string | null;
+}
+
+/** Who is looking at the page. With login off people pick themselves; signed in, the server knows. */
+export interface Viewer {
+  signedIn: boolean;
+  /** The person in this project with the signed-in email, or null when none commits with it yet. */
+  personId: number | null;
+  name?: string;
+  email?: string | null;
+}
+
+export interface PersonInfo {
+  id: number;
+  projectId: number;
+  displayName: string;
+  primaryEmail: string;
+  emails: string[];
+}
