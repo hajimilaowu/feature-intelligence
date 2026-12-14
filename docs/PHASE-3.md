@@ -17,7 +17,7 @@
 | Revert 重评估 | 识别 `This reverts commit <sha>`。原变更标为"已回滚"；还没处理的通知由系统自动关闭并写明原因；已经处理过的人会收到一条"你处理过的变更被回滚"的新通知（附上他当时的处理说明），提醒检查是否也要撤回跟进的改动；已忽略的不打扰。回滚之后再次合入同样的内容，按新变更重新分析 | `ImpactService.handleRevert` |
 | 通知状态 | 待处理 → 处理中 → 已解决 / 已忽略（忽略必须填原因），已解决和已忽略可以重新打开。并发修改用版本号（`If-Match`）保护，每一步都有记录（谁、何时、从什么到什么、说明；系统操作记为"系统"） | `NotificationService`、`NotificationStatus` |
 | CI 状态 | 按（仓库、提交、检查名）记录，后到的覆盖先到的。汇总规则：有失败就是失败，有运行中或未知就是运行中，全部通过才是通过。在通知和变更列表上显示 | `CiStatusService`、`CiState` |
-| Webhook | `POST /api/v1/webhooks/git`：接收 GitHub / GitLab 的 push 事件或通用格式，按仓库地址匹配后触发扫描。`POST /api/v1/webhooks/ci`：接收通用格式、GitHub commit status、GitHub check_run、GitLab pipeline | `WebhookController` |
+| Webhook | `POST /api/v1/webhooks/git`：接收 GitHub / GitLab 的 push 事件或通用格式，按仓库地址匹配后触发扫描（通用格式也可以只写仓库名，但名字必须唯一，重名时要求改用地址）。`POST /api/v1/webhooks/ci`：接收通用格式、GitHub commit status、GitHub check_run、GitLab pipeline | `WebhookController` |
 | 机器调用鉴权 | AI 工具 hook 和两个 webhook 必须带 API 令牌（`Authorization: Bearer`、`X-FI-Token`、`X-Gitlab-Token` 或 `?token=`）。令牌只存 SHA-256 摘要，创建时只显示一次，可吊销。管理接口要 `X-Admin-Token`（环境变量 `FI_ADMIN_TOKEN`），没配置时管理接口直接拒绝 | `security` 模块 |
 | 本机脚本 | `fi-hook.py` 0.3.0：`FI_TOKEN=<令牌> fi-hook.py install ...` 把令牌存进 `.git/feature-intelligence.json`（权限 600，不进版本库），之后的 hook 调用自动带上。没带令牌时安装会提示 | `integrations/fi-hook.py` |
 | 页面 | "变更通知中心"：选择"我是谁"（和"我的 Feature"共用）；按状态筛选；每条通知显示变更、CI、Feature、原因和涉及文件，可开始处理、已解决（可写说明）、忽略（必须写原因）、重新打开、查看处理记录；下方是最近合入集成分支的变更列表 | `web/src/pages/NotificationsPage.tsx` |

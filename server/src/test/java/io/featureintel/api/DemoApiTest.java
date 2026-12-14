@@ -295,7 +295,9 @@ class DemoApiTest {
         Response unknown = ingest("/api/v1/webhooks/ci", "{\"repository\":\"nope\",\"sha\":\"abcdef1\",\"state\":\"success\"}");
         assertThat(unknown.status()).isEqualTo(404);
 
-        Response push = ingest("/api/v1/webhooks/git", "{\"ref\":\"refs/heads/develop\",\"repository\":\"platform\"}");
+        String location = platform.get("location").asString();
+        Response push = ingest("/api/v1/webhooks/git",
+                "{\"ref\":\"refs/heads/develop\",\"repository\":{\"git_http_url\":\"%s\"}}".formatted(location));
         assertThat(push.status()).isEqualTo(200);
         assertThat(list(push.body().get("scanned"))).singleElement()
                 .satisfies(s -> assertThat(s.get("repositoryName").asString()).isEqualTo("platform"));

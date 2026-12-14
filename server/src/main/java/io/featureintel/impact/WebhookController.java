@@ -94,6 +94,10 @@ class WebhookController {
         List<CodeRepository> found = all.stream().filter(r -> wanted.contains(GitUrls.normalizeRemote(r.location()))).toList();
         if (found.isEmpty() && repository instanceof String name) {
             found = all.stream().filter(r -> r.name().equalsIgnoreCase(name.trim())).toList();
+            if (found.size() > 1) { // names are only unique within a project; a webhook must not scan someone else's
+                throw new BadRequestException("More than one registered repository is named " + name.trim()
+                        + "; send its remote URL instead");
+            }
         }
         if (found.isEmpty()) {
             throw new NotFoundException("No registered repository matches " + candidates.iterator().next());
