@@ -14,7 +14,7 @@
 | 影响分析 | 对每条变更找出受影响的人，原因可以叠加，每人每条变更只收一条通知：① 被改 Feature 的负责人 ② 依赖被改 Feature 的负责人 ③ 用到被改模块的其他 Feature 的负责人 ④ 被改模块的维护人（已确认的优先，被否认的不算）⑤ 还没合入、也改了同一模块的个人分支的作者。**变更作者本人不会收到**。已完成、已归档的 Feature 不参与 | `ImpactService.recipients` |
 | 证据 | 每个原因带上：相关 Feature、模块、涉及文件（最多 5 个）、分支名、这条关系是"已确认"还是"系统推断" | `ImpactReason` |
 | 去重 | 按"规范化 diff 的 SHA-256"给每条变更算指纹。同一仓库里内容相同、还在生效的变更（例如同一修复 cherry-pick 到 release）只记一次"重复合入"，不再通知 | `GitScanner.fingerprint`、`ImpactService.analyse` |
-| Revert 重评估 | 识别 `This reverts commit <sha>`。原变更标为"已回滚"；还没处理的通知由系统自动关闭并写明原因；已经处理过的人会收到一条"你处理过的变更被回滚"的新通知（附上他当时的处理说明），提醒检查是否也要撤回跟进的改动；已忽略的不打扰。回滚之后再次合入同样的内容，按新变更重新分析 | `ImpactService.handleRevert` |
+| Revert 重评估 | 识别 `This reverts commit <sha>`。原变更标为"已回滚"；还没处理的通知由系统自动关闭并写明原因；已经处理过的人会收到一条"你处理过的变更被回滚"的新通知（附上他当时的处理说明），提醒检查是否也要撤回跟进的改动；已忽略的不打扰。被回滚的那次合入的作者会收到"你的合入被回滚"（回滚的人就是作者本人时不发）。回滚之后再次合入同样的内容，按新变更重新分析 | `ImpactService.handleRevert` |
 | 通知状态 | 待处理 → 处理中 → 已解决 / 已忽略（忽略必须填原因），已解决和已忽略可以重新打开。并发修改用版本号（`If-Match`）保护，每一步都有记录（谁、何时、从什么到什么、说明；系统操作记为"系统"） | `NotificationService`、`NotificationStatus` |
 | CI 状态 | 按（仓库、提交、检查名）记录，后到的覆盖先到的。汇总规则：有失败就是失败，有运行中或未知就是运行中，全部通过才是通过。在通知和变更列表上显示 | `CiStatusService`、`CiState` |
 | Webhook | `POST /api/v1/webhooks/git`：接收 GitHub / GitLab 的 push 事件或通用格式，按仓库地址匹配后触发扫描（通用格式也可以只写仓库名，但名字必须唯一，重名时要求改用地址）。`POST /api/v1/webhooks/ci`：接收通用格式、GitHub commit status、GitHub check_run、GitLab pipeline | `WebhookController` |

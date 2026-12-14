@@ -39,7 +39,7 @@ final class ContextRenderer {
         if (detail == null) {
             if (ctx.featureKey() != null) {
                 out.append("\n分支名指向 Feature `").append(ctx.featureKey())
-                        .append("`，但系统里还没有这个 Feature，下次扫描仓库时会自动建一个草稿。\n");
+                        .append("`，但系统里还没有这个 Feature。把分支推送到远程后，下次扫描会自动建一个草稿，这次会话也会关联上去。\n");
             } else {
                 out.append("\n当前分支还没有关联 Feature。把分支命名为 `feature/<编号>-<说明>`（例如 `feature/FT-123-limit-check`），")
                         .append("系统就能自动关联功能地图。\n");

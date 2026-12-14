@@ -366,6 +366,17 @@ class DemoApiTest {
     }
 
     @Test
+    void lookupExamplesComeFromTheDemoProject() throws Exception {
+        Response r = call("GET", "/api/v1/projects/fintrade/lookup/examples", null);
+        assertThat(r.status()).isEqualTo(200);
+        List<String> examples = list(r.body()).stream().map(JsonNode::asString).toList();
+        assertThat(examples).hasSize(3);
+        for (String q : examples) {
+            assertThat(list(lookup(q).body().get("targets"))).as(q).isNotEmpty();
+        }
+    }
+
+    @Test
     void lookupSaysWhatToTryWhenNothingMatches() throws Exception {
         Response r = lookup("谁负责 NoSuchThing");
         assertThat(r.status()).isEqualTo(200);

@@ -6,6 +6,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 @RestController
 class LookupController {
 
@@ -22,5 +24,11 @@ class LookupController {
             throw new BadRequestException("q must be 1 to 200 characters");
         }
         return lookup.lookup(key, q);
+    }
+
+    /** Example questions built from this project's own features, modules and classes. */
+    @GetMapping("/api/v1/projects/{key}/lookup/examples")
+    List<String> examples(@PathVariable String key) {
+        return lookup.examples(key);
     }
 }

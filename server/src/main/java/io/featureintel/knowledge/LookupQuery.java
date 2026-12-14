@@ -18,7 +18,8 @@ record LookupQuery(Intent intent, List<String> terms) {
                 "dependents", "depends on", "depend on", "depends", "depend", "impact", "used by"));
         INTENT_WORDS.put(Intent.RECENT, List.of("最近谁改", "谁改了", "谁改过", "谁改", "最近", "改过", "改了", "修改", "改动", "提交记录", "提交",
                 "recently changed", "recent", "changed", "history", "commits", "last change"));
-        INTENT_WORDS.put(Intent.OWNER, List.of("谁负责", "负责人", "负责", "找谁", "问谁", "维护人", "维护者", "维护", "归属",
+        INTENT_WORDS.put(Intent.OWNER, List.of("是谁做的", "是谁写的", "是谁开发的", "谁做的", "谁写的", "谁开发的", "谁开发", "谁在做", "谁做", "谁写",
+                "谁负责", "负责人", "负责", "找谁", "问谁", "维护人", "维护者", "维护", "归属",
                 "owned by", "owners", "owner", "owns", "maintainers", "maintainer", "who to ask"));
     }
 

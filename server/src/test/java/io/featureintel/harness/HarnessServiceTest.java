@@ -75,6 +75,30 @@ class HarnessServiceTest extends IntegrationTest {
     }
 
     @Test
+    void sessionStartedBeforeTheBranchAndAuthorWereKnownIsLinkedByTheNextScan() throws Exception {
+        String sid = sid();
+        String branch = "feature/FT-020-fx-rounding";
+        HookRequest start = new HookRequest("claude-code", "SessionStart", sid, null,
+                new HookRequest.Repo(repo.dir().toString(), null, branch, null),
+                "Dave@Test.local", "claude-test", "startup", null, null, null);
+        assertThat(harness.handle(start).context()).contains("还没有这个 Feature");
+        assertThat(harness.sessions(projectKey, null, null, 10)).singleElement().satisfies(s -> {
+            assertThat(s.featureKey()).isNull();
+            assertThat(s.personId()).isNull();
+        });
+
+        // Dave commits on the new branch and pushes it; the next scan discovers both him and FT-020.
+        repo.checkout(branch, true).commit("dave", "cashflow/src/R.java", "round", "FT-020 rounding").checkout("develop", false);
+        scans.scan(registered.id());
+
+        assertThat(harness.sessions(projectKey, null, null, 10)).singleElement().satisfies(s -> {
+            assertThat(s.featureKey()).isEqualTo("FT-020");
+            assertThat(s.personName()).isEqualTo("dave");
+        });
+        assertThat(harness.sessions(projectKey, "FT-020", null, 10)).hasSize(1);
+    }
+
+    @Test
     void sharedBranchContextWarnsThatChangesAffectEveryone() {
         HookResponse r = harness.handle(event("SessionStart", sid(), "develop", List.of()));
         assertThat(r.stage()).isEqualTo("SHARED");

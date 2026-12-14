@@ -211,6 +211,22 @@ class ImpactFlowTest extends IntegrationTest {
     }
 
     @Test
+    void revertTellsTheAuthorOfTheRevertedChange() throws Exception {
+        repo.commit("erin", "cashflow/src/B.java", "b", "cashflow tweak by erin");
+        String tweak = repo.head("develop");
+        scans.scan(registered.id());
+        assertThat(reasonsBySha(tweak)).doesNotContainKey("erin");
+
+        repo.revert("bob", tweak);
+        String revert = repo.head("develop");
+        scans.scan(registered.id());
+        assertThat(reasonsBySha(revert)).containsEntry("erin", List.of("YOUR_CHANGE_REVERTED"));
+        Views.NotificationView told = notification(revert, "erin");
+        assertThat(told.reasons().getFirst().detail()).contains("cashflow tweak by erin").contains("bob");
+        assertThat(told.status()).isEqualTo(NotificationStatus.PENDING);
+    }
+
+    @Test
     void notificationTransitionsAreValidatedAndKeptAsHistory() throws Exception {
         repo.commit("bob", "cashflow/src/A.java", "change", "cashflow change");
         String sha = repo.head("develop");
