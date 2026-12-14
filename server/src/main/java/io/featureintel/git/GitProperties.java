@@ -1,0 +1,27 @@
+package io.featureintel.git;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.nio.file.Path;
+import java.util.List;
+
+/**
+ * @param workspace             directory where remote repositories are cloned
+ * @param featureBranchPattern  regex with one capture group holding the feature key
+ * @param mainBranches          names treated as MAIN
+ */
+@ConfigurationProperties("fi.git")
+public record GitProperties(Path workspace, String featureBranchPattern, List<String> mainBranches) {
+
+    public GitProperties {
+        if (workspace == null) {
+            workspace = Path.of(System.getProperty("java.io.tmpdir"), "feature-intelligence");
+        }
+        if (featureBranchPattern == null || featureBranchPattern.isBlank()) {
+            featureBranchPattern = BranchClassifier.DEFAULT_FEATURE_PATTERN;
+        }
+        if (mainBranches == null || mainBranches.isEmpty()) {
+            mainBranches = List.of("main", "master");
+        }
+    }
+}

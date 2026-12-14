@@ -6,7 +6,7 @@
 
 | 能力 | 结论 | 选用 / 参考 | 说明 |
 | --- | --- | --- | --- |
-| 读取 Git 仓库（分支、提交、Diff、可达性） | **直接复用** | Eclipse JGit 8 | 纯 Java、EPL 许可、维护活跃，支持 `RevWalk`、`DiffFormatter`、`markUninteresting`，满足分支隔离判断 |
+| 读取 Git 仓库（分支、提交、Diff、可达性） | **直接复用** | Eclipse JGit 7（JGit 8 需要 Java 25，第一版固定在 Java 21） | 纯 Java、EPL 许可、维护活跃，支持 `RevWalk`、`DiffFormatter`、`markUninteresting`，满足分支隔离判断 |
 | 应用框架 / 模块化单体 | **直接复用** | Spring Boot 4.2 + Spring Modulith 2.2 | Modulith 能在测试里校验模块边界，并提供事务内事件发布登记（outbox），作为第一版的统一事件总线 |
 | 关系数据 / 依赖图谱存储 | **直接复用** | PostgreSQL 16+ | 依赖图用邻接表 + 递归 CTE；RAG 阶段加 pgvector。暂不引入 Neo4j，降低私有化部署成本 |
 | 数据库迁移 | **直接复用** | Flyway | 版本化 SQL，适合私有化升级 |

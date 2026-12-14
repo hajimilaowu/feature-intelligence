@@ -25,7 +25,7 @@
 | --- | --- | --- |
 | 语言 / 运行时 | Java 21 | 团队熟悉，长期支持版本 |
 | 框架 | Spring Boot 4.2、Spring Modulith 2.2 | 成熟、维护活跃；模块边界可校验 |
-| Git | Eclipse JGit 8 | 纯 Java，无需本机 git |
+| Git | Eclipse JGit 7（JGit 8 需要 Java 25，第一版固定在 Java 21） | 纯 Java，无需本机 git |
 | 持久化 | PostgreSQL 16+、Spring JDBC（JdbcClient，SQL 显式可控）、Flyway | 私有化部署友好 |
 | 前端 | React 19、Vite、TypeScript | 轻量、构建快 |
 | 测试 | JUnit 5、AssertJ、embedded-postgres、Vitest | 真实数据库，不依赖 Docker |
