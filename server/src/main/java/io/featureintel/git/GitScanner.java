@@ -19,11 +19,14 @@ import org.eclipse.jgit.treewalk.EmptyTreeIterator;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.util.io.DisabledOutputStream;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -58,6 +61,11 @@ public class GitScanner {
      * @param files                    all file paths at the reference branch
      * @param exclusiveCommitsByBranch for each non-shared branch: commits not reachable from any shared branch
      */
+    /** A commit that landed on an integration branch, with the change it brought relative to its first parent. */
+    public record IntegrationCommit(String sha, List<String> parents, String authorName, String authorEmail,
+                                    Instant committedAt, String message, List<FileChange> files, String fingerprint) {
+    }
+
     public record Snapshot(String referenceBranch, List<ScannedBranch> branches, List<ScannedCommit> newCommits,
                            List<String> files, String rootPom, String codeownersFile, String codeownersContent,
                            Map<String, List<String>> exclusiveCommitsByBranch) {
@@ -208,6 +216,87 @@ public class GitScanner {
             files.add(new FileChange(path, added, deleted));
         }
         return files;
+    }
+
+    /**
+     * The first-parent commits that moved {@code branch} from {@code oldSha} to {@code newSha}, oldest first.
+     * A merge commit counts as one change (its diff against the first parent), so a merged pull request with ten
+     * commits is one change, as is a squash merge or a direct commit.
+     */
+    public List<IntegrationCommit> integrationCommits(Path repoDir, String oldSha, String newSha, int limit) {
+        try (Repository repo = open(repoDir);
+             RevWalk walk = new RevWalk(repo);
+             DiffFormatter df = new DiffFormatter(DisabledOutputStream.INSTANCE);
+             ObjectReader reader = repo.newObjectReader()) {
+            df.setRepository(repo);
+            df.setDiffComparator(RawTextComparator.DEFAULT);
+            df.setDetectRenames(false);
+            walk.setFirstParent(true);
+            walk.markStart(walk.parseCommit(ObjectId.fromString(newSha)));
+            RevCommit old;
+            try {
+                ObjectId id = repo.resolve(oldSha + "^{commit}");
+                old = id == null ? null : walk.parseCommit(id);
+            } catch (org.eclipse.jgit.errors.MissingObjectException | org.eclipse.jgit.errors.IncorrectObjectTypeException e) {
+                old = null;
+            }
+            if (old == null) {
+                return List.of(); // the previous head is gone (history rewritten and collected): start a new baseline
+            }
+            walk.markUninteresting(old);
+            List<IntegrationCommit> result = new ArrayList<>();
+            for (RevCommit c : walk) {
+                if (result.size() >= limit) {
+                    break;
+                }
+                List<String> parents = Arrays.stream(c.getParents()).map(RevCommit::getName).toList();
+                result.add(new IntegrationCommit(c.getName(), parents, c.getAuthorIdent().getName(),
+                        c.getAuthorIdent().getEmailAddress(), c.getAuthorIdent().getWhenAsInstant(), c.getFullMessage(),
+                        fileChanges(df, reader, walk, c), fingerprint(repo, walk, c)));
+            }
+            Collections.reverse(result);
+            return result;
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to read integration commits of " + repoDir, e);
+        }
+    }
+
+    /**
+     * A hash of what a commit changes (paths and added / removed lines, without line numbers or blob ids), so the same
+     * change merged twice, or cherry-picked onto another integration branch, is recognised.
+     */
+    private static String fingerprint(Repository repo, RevWalk walk, RevCommit c) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (DiffFormatter patch = new DiffFormatter(out)) {
+            patch.setRepository(repo);
+            patch.setContext(0);
+            patch.setDetectRenames(false);
+            List<DiffEntry> entries = c.getParentCount() == 0
+                    ? patch.scan(new EmptyTreeIterator(), new CanonicalTreeParser(null, repo.newObjectReader(), c.getTree()))
+                    : patch.scan(walk.parseCommit(c.getParent(0)).getTree(), c.getTree());
+            entries = new ArrayList<>(entries);
+            entries.sort(Comparator.comparing(e -> e.getChangeType() == DiffEntry.ChangeType.DELETE ? e.getOldPath() : e.getNewPath()));
+            patch.format(entries);
+        }
+        StringBuilder normalized = new StringBuilder();
+        for (String line : out.toString(StandardCharsets.UTF_8).split("\n")) {
+            if (line.startsWith("+++ ") || line.startsWith("--- ") || line.startsWith("diff --git")) {
+                normalized.append(line).append('\n');
+            } else if ((line.startsWith("+") || line.startsWith("-")) && !line.startsWith("index ")) {
+                normalized.append(line).append('\n');
+            }
+        }
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(normalized.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Repository open(Path repoDir) throws IOException {
+        return new FileRepositoryBuilder().setMustExist(true)
+                .setGitDir(Files.isDirectory(repoDir.resolve(".git")) ? repoDir.resolve(".git").toFile() : repoDir.toFile())
+                .build();
     }
 
     static List<String> reviewers(String message) {

@@ -28,3 +28,8 @@ fi:
     enabled: ${FI_DEMO_ENABLED:false}
     bootstrap-on-start: ${FI_DEMO_BOOTSTRAP:false}
     directory: ${FI_DEMO_DIR:${java.io.tmpdir}/feature-intelligence-demo}
+  security:
+    # REQUIRED: AI tool hooks and git/CI webhooks must present an API token. OFF is for local demos only.
+    ingest-auth: ${FI_INGEST_AUTH:required}
+    # Secret for creating API tokens via /api/v1/admin/tokens. Unset disables token administration.
+    admin-token: ${FI_ADMIN_TOKEN:}

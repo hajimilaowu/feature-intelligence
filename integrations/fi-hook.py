@@ -3,8 +3,11 @@
 
 Install in a repository (run inside the repository):
 
-    python3 fi-hook.py install --tool claude-code --url http://fi.example.internal:8080
-    python3 fi-hook.py install --tool codex --url http://fi.example.internal:8080
+    FI_TOKEN=<api token> python3 fi-hook.py install --tool claude-code --url http://fi.example.internal:8080
+    FI_TOKEN=<api token> python3 fi-hook.py install --tool codex --url http://fi.example.internal:8080
+
+The API token comes from your Feature Intelligence administrator. It is stored in .git/feature-intelligence.json
+(readable only by you, never committed). ``--token`` works too, but leaves the token in your shell history.
 
 Other commands:
 
@@ -32,7 +35,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 HOME_DIR = Path(os.environ.get("FI_HOME", Path.home() / ".feature-intelligence"))
 CONFIG_NAME = "feature-intelligence.json"
 MARKER = "fi-hook.py"
@@ -87,6 +90,8 @@ def load_config(cwd: str) -> dict:
         config["url"] = os.environ["FI_URL"]
     if os.environ.get("FI_PROJECT"):
         config["project"] = os.environ["FI_PROJECT"]
+    if os.environ.get("FI_TOKEN"):
+        config["token"] = os.environ["FI_TOKEN"]
     return config
 
 
@@ -102,11 +107,14 @@ def log(message: str) -> None:
         pass
 
 
-def post(url: str, path: str, payload: dict, timeout: float) -> dict:
+def post(url: str, path: str, payload: dict, timeout: float, token: str | None = None) -> dict:
+    headers = {"Content-Type": "application/json", "User-Agent": f"fi-hook/{VERSION}"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(
         url.rstrip("/") + path,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": f"fi-hook/{VERSION}"},
+        headers=headers,
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as res:
@@ -194,7 +202,8 @@ def run_hook(tool: str, stdin_text: str) -> str:
         return ""
     timeout = 0.8 if name == "SessionEnd" else float(config.get("timeoutSeconds", 3))
     try:
-        response = post(config["url"], "/api/v1/harness/hooks", build_request(tool, event, repo, config, cwd), timeout)
+        response = post(config["url"], "/api/v1/harness/hooks", build_request(tool, event, repo, config, cwd), timeout,
+                        config.get("token"))
     except (urllib.error.URLError, OSError, ValueError) as e:
         log(f"{tool} {name}: {e}")
         return ""
@@ -305,10 +314,17 @@ def cmd_install(args: argparse.Namespace) -> int:
         config["url"] = args.url.rstrip("/")
     if args.project:
         config["project"] = args.project
+    token = args.token or os.environ.get("FI_TOKEN")
+    if token:
+        config["token"] = token.strip()
     if not config.get("url"):
         print("Pass --url with the Feature Intelligence server address.", file=sys.stderr)
         return 1
     write_json(config_file, config)
+    try:
+        os.chmod(config_file, 0o600)  # the file may hold the API token
+    except OSError:
+        pass
 
     script = installed_script()
     path = settings_path(args.tool, root)
@@ -345,7 +361,12 @@ def fetch_context(cwd: str, config: dict) -> str | None:
     try:
         response = post(config["url"], "/api/v1/harness/context",
                         {"tool": "cli", "event": "Preview", "sessionId": "preview", "project": config.get("project"),
-                         "repository": repo}, 5)
+                         "repository": repo}, 5, config.get("token"))
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            return ("The server needs an API token. Ask your Feature Intelligence administrator for one and run "
+                    "install again with FI_TOKEN=<token>.")
+        return f"Could not reach {config['url']}: {e}"
     except (urllib.error.URLError, OSError, ValueError) as e:
         return f"Could not reach {config['url']}: {e}"
     return response.get("context") or response.get("message")
@@ -370,6 +391,7 @@ def main(argv: list[str]) -> int:
     install.add_argument("--tool", choices=TOOLS, required=True)
     install.add_argument("--url", help="Feature Intelligence server, e.g. http://localhost:8080")
     install.add_argument("--project", help="project key, only needed if the repository is in several projects")
+    install.add_argument("--token", help="API token (prefer the FI_TOKEN environment variable)")
     uninstall = sub.add_parser("uninstall", help="remove hooks from the current repository")
     uninstall.add_argument("--tool", choices=TOOLS, required=True)
     sub.add_parser("context", help="print the context a new session on this branch would get")

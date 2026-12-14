@@ -1,15 +1,15 @@
 # 技术架构
 
-版本：v0.1 · 日期：2026-12-14
+版本：v0.2 · 日期：2026-12-14
 
 ## 1. 总体形态：模块化单体
 
 ```
                 ┌─────────────────────── Feature Intelligence (单个 Spring Boot 应用) ───────────────────────┐
-  Web UI ──REST─┤  featuremap   feature   ownership   git   people   project   │ harness  context* impact*  │
-  CLI*   ──REST─┤        ▲         ▲          ▲         ▲      ▲                │ notification* knowledge*   │
+  Web UI ──REST─┤  featuremap   feature   ownership   git   people   project   │ harness  context* impact    │
+  CLI*   ──REST─┤        ▲         ▲          ▲         ▲      ▲                │ security knowledge*        │
   MCP*   ───────┤        └─────────┴──── Spring Modulith 应用事件（outbox）─────┘ testintel*                 │
-  Webhook* ─────┤                                                                                            │
+  Webhook  ─────┤                                                                                            │
                 └──────────────────────────────────────────┬──────────────────────────────────────────────────┘
                                                            │ JDBC / Flyway
                                                       PostgreSQL（第三阶段加 pgvector）
@@ -44,8 +44,8 @@
 | `demo` | 生成模拟金融交易仓库和演示数据（仅 `demo` profile） | 1 |
 | `harness` | Harness Adapter 层：统一事件协议、Claude Code / Codex 适配（已实现：会话与开发事件、上下文注入、本机脚本 `integrations/fi-hook.py`） | 2 ✓ |
 | `context` | Feature 上下文组装（供 MCP、Hooks 使用） | 2 |
-| `impact` | 依赖图谱、合并监听、影响分析 | 3 |
-| `notification` | 通知去重、状态机 | 3 |
+| `impact` | 集成分支合入检测、去重、回滚识别、影响分析、通知状态机、CI 状态、Git / CI Webhook（已实现，见 `docs/PHASE-3.md`） | 3 ✓ |
+| `security` | Hook 与 Webhook 的 API 令牌（只存哈希）、管理员令牌接口；人员登录（OIDC）在第四阶段 | 3 ✓ |
 | `knowledge` | 负责人与规则检索、自然语言助手 | 4 |
 | `testintel` | 测试影响分析 | 4 |
 
@@ -84,10 +84,10 @@ score = 0.35 × codeowners      (该人被 CODEOWNERS 指定为该模块路径�
 - 人工确认的维护者优先；被驳回的人不再作为该模块的推断维护者。
 - Feature 负责人：人工指定优先；否则取 Feature 分支专属提交最多的作者。
 
-### 4.5 第二、三阶段的接入点（已预留）
+### 4.5 第二、三阶段的接入点
 
 - `GET /api/v1/context/branch?repository=…&branch=…`：Harness 识别当前 Feature 的入口。
-- `RepositoryScanned` / `BranchHeadMoved` 事件：第三阶段的合并检测从 Webhook 和扫描两路产生 `IntegrationMerge` 事件。
+- `RepositoryScanned` 事件：扫描（定时、手动或 Webhook 触发）记录集成分支新增的提交，`ImpactService` 监听后做影响分析（已在第三阶段实现）。
 
 ## 5. 部署
 

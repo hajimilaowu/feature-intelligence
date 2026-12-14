@@ -13,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -24,6 +26,14 @@ import java.util.stream.Collectors;
 public class ScanService {
 
     private static final Logger log = LoggerFactory.getLogger(ScanService.class);
+    /** Upper bound of changes read per integration branch per scan (a force-push could otherwise flood). */
+    static final int MAX_CHANGES_PER_SCAN = 200;
+    private static final Pattern REVERTS = Pattern.compile("This reverts commit ([0-9a-f]{7,64})");
+    private static final List<Pattern> MERGED_BRANCH = List.of(
+            Pattern.compile("^Merge pull request #\\d+ from [^/\\s]+/(\\S+)"),
+            Pattern.compile("^Merge (?:remote-tracking )?branch '([^']+)'"),
+            Pattern.compile("^Merge branch \"([^\"]+)\""));
+    private static final Pattern KEY_IN_TITLE = Pattern.compile("\\b([A-Z][A-Z0-9]{1,9}-\\d{1,6})\\b");
 
     private final JdbcClient jdbc;
     private final JdbcTemplate template;
@@ -71,11 +81,14 @@ public class ScanService {
         GitScanner.Snapshot snap = scanner.scan(Path.of(repo.localPath()), known, preferred,
                 name -> classifier.classify(name, integration).isShared());
 
+        Map<String, String> previousIntegrationHeads = integrationHeads(repositoryId, integration);
+
         Map<String, Long> moduleIds = persistModules(repo, snap);
         int rules = persistCodeowners(repo, snap);
         persistCommits(repo, snap, moduleIds);
         int deleted = persistBranches(repo, snap, classifier);
         persistExclusiveCommits(repo, snap);
+        int changes = persistIntegrationChanges(repo, snap, previousIntegrationHeads, moduleIds, classifier);
 
         jdbc.sql("update code_repository set last_scanned_at = now(), default_branch = ?, updated_at = now() where id = ?")
                 .params(snap.referenceBranch(), repositoryId).update();
@@ -83,7 +96,7 @@ public class ScanService {
         events.publishEvent(new RepositoryScanned(repo.projectId(), repositoryId, snap.newCommits().size()));
         ScanReport report = new ScanReport(repositoryId, repo.name(), snap.referenceBranch(), snap.branches().size(), deleted,
                 snap.newCommits().size(), moduleIds.size(), rules, System.currentTimeMillis() - started);
-        log.info("Scanned {}: {}", repo.name(), report);
+        log.info("Scanned {}: {} ({} new integration changes)", repo.name(), report, changes);
         return report;
     }
 
@@ -204,5 +217,92 @@ public class ScanService {
             }
         });
         template.batchUpdate("insert into branch_exclusive_commit(branch_id, commit_id) values (?, ?) on conflict do nothing", rows);
+    }
+
+    // ---------------------------------------------------------------- integration changes
+
+    private Map<String, String> integrationHeads(long repositoryId, List<String> integration) {
+        Map<String, String> heads = new HashMap<>();
+        jdbc.sql("select name, head_sha from branch where repository_id = :repo and deleted = false and name in (:names)")
+                .param("repo", repositoryId).param("names", integration)
+                .query(rs -> {
+                    heads.put(rs.getString("name"), rs.getString("head_sha"));
+                });
+        return heads;
+    }
+
+    /**
+     * Records what landed on each integration branch since the last scan. A branch seen for the first time is only a
+     * baseline: its history is not reported, so registering a repository never floods anyone with notifications.
+     */
+    private int persistIntegrationChanges(CodeRepository repo, GitScanner.Snapshot snap, Map<String, String> previous,
+                                          Map<String, Long> moduleIds, BranchClassifier classifier) {
+        int count = 0;
+        for (GitScanner.ScannedBranch b : snap.branches()) {
+            String old = previous.get(b.name());
+            if (!repo.integrationBranches().contains(b.name()) || old == null || old.equals(b.headSha())) {
+                continue;
+            }
+            List<GitScanner.IntegrationCommit> commits =
+                    scanner.integrationCommits(Path.of(repo.localPath()), old, b.headSha(), MAX_CHANGES_PER_SCAN);
+            if (commits.size() >= MAX_CHANGES_PER_SCAN) {
+                log.warn("{} {}: {} or more new commits since the last scan; only the newest {} are analysed, older ones are skipped",
+                        repo.name(), b.name(), MAX_CHANGES_PER_SCAN, MAX_CHANGES_PER_SCAN);
+            }
+            for (GitScanner.IntegrationCommit c : commits) {
+                count += persistIntegrationChange(repo, b.name(), c, moduleIds, classifier) ? 1 : 0;
+            }
+        }
+        return count;
+    }
+
+    private boolean persistIntegrationChange(CodeRepository repo, String branch, GitScanner.IntegrationCommit c,
+                                             Map<String, Long> moduleIds, BranchClassifier classifier) {
+        String title = c.message() == null ? "" : c.message().lines().findFirst().orElse("").trim();
+        String mergedSha = c.parents().size() > 1 ? c.parents().get(1) : null;
+        String sourceBranch = mergedBranch(repo.id(), title, mergedSha);
+        String key = sourceBranch == null ? null : classifier.extractFeatureKey(sourceBranch).orElse(null);
+        if (key == null) {
+            Matcher m = KEY_IN_TITLE.matcher(title);
+            key = m.find() ? m.group(1) : null;
+        }
+        Matcher revert = REVERTS.matcher(c.message() == null ? "" : c.message());
+        String reverts = revert.find() ? revert.group(1) : null;
+        Long authorId = c.authorEmail() == null || c.authorEmail().isBlank() ? null
+                : people.resolveIdentity(repo.projectId(), c.authorEmail(), c.authorName());
+
+        Optional<Long> id = jdbc.sql("""
+                        insert into integration_change(project_id, repository_id, branch_name, sha, merged_sha, source_branch,
+                            feature_key_hint, author_person_id, author_name, author_email, committed_at, title, fingerprint, reverts_sha)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        on conflict (repository_id, branch_name, sha) do nothing returning id""")
+                .params(repo.projectId(), repo.id(), branch, c.sha(), mergedSha, sourceBranch, key, authorId, c.authorName(),
+                        c.authorEmail(), Timestamp.from(c.committedAt()), title.length() > 500 ? title.substring(0, 500) : title,
+                        c.fingerprint(), reverts)
+                .query(Long.class).optional();
+        if (id.isEmpty()) {
+            return false;
+        }
+        List<Object[]> rows = c.files().stream().map(f -> new Object[]{id.get(), f.path(),
+                moduleIds.get(ModuleDetector.moduleFor(f.path(), moduleIds.keySet())), f.linesAdded(), f.linesDeleted()}).toList();
+        template.batchUpdate("""
+                insert into integration_change_file(change_id, path, module_id, lines_added, lines_deleted)
+                values (?, ?, ?, ?, ?) on conflict do nothing""", rows);
+        return true;
+    }
+
+    /** The branch a merge commit brought in: from the merge message, or the branch whose head is the merged commit. */
+    private String mergedBranch(long repositoryId, String title, String mergedSha) {
+        for (Pattern p : MERGED_BRANCH) {
+            Matcher m = p.matcher(title);
+            if (m.find()) {
+                return m.group(1);
+            }
+        }
+        if (mergedSha == null) {
+            return null;
+        }
+        return jdbc.sql("select name from branch where repository_id = ? and head_sha = ? and kind = 'FEATURE' order by deleted, name limit 1")
+                .params(repositoryId, mergedSha).query(String.class).optional().orElse(null);
     }
 }

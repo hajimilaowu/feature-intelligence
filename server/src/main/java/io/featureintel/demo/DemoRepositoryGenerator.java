@@ -281,4 +281,51 @@ public final class DemoRepositoryGenerator {
         String full = reviewer == null ? message : message + "\n\nReviewed-by: " + reviewer.name() + " <" + reviewer.email() + ">";
         return git.commit().setAuthor(author.ident(at)).setCommitter(author.ident(at)).setMessage(full).setSign(false).call();
     }
+
+    /** Changes that reached the platform repository's develop branch after the first scan. */
+    public record Activity(String ruleEngineMerge, String limitChange) {
+    }
+
+    /**
+     * Simulates recent integration activity in the platform repository: yang.min merges the rule engine DSL branch
+     * into develop, and liu.yang commits a limit change straight to develop.
+     */
+    public static Activity simulateIntegration(Path platform, Instant base) {
+        DemoRepo spec = REPOS.stream().filter(r -> r.name().equals("platform")).findFirst().orElseThrow();
+        DemoModule limit = spec.modules().stream().filter(m -> m.path().equals("limit")).findFirst().orElseThrow();
+        try (Git git = Git.open(platform.toFile())) {
+            git.checkout().setName("develop").call();
+            git.merge().include(git.getRepository().resolve("feature/FT-005-rule-engine-dsl"))
+                    .setFastForward(MergeCommand.FastForwardMode.NO_FF).setCommit(false).call();
+            DemoPerson yang = person("yang.min");
+            Instant mergeAt = base.minus(Duration.ofHours(26));
+            RevCommit merge = git.commit().setAuthor(yang.ident(mergeAt)).setCommitter(yang.ident(mergeAt))
+                    .setMessage("Merge branch 'feature/FT-005-rule-engine-dsl' into develop").setSign(false).call();
+
+            appendChange(platform, limit, 3, 7001);
+            RevCommit change = commitAll(git, person("liu.yang"), base.minus(Duration.ofHours(20)),
+                    "[FT-008] Release limit on early termination of lending deals", null);
+            return new Activity(merge.getName(), change.getName());
+        } catch (GitAPIException e) {
+            throw new IllegalStateException("Demo activity failed", e);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The lead reverts a commit on the platform repository's develop branch, as after a failed build. */
+    public static String revert(Path platform, String sha, Instant base) {
+        try (Git git = Git.open(platform.toFile())) {
+            git.checkout().setName("develop").call();
+            RevCommit reverted = git.revert().include(git.getRepository().resolve(sha)).call();
+            Instant at = base.minus(Duration.ofHours(2));
+            RevCommit amended = git.commit().setAmend(true).setAuthor(LEAD.ident(at)).setCommitter(LEAD.ident(at))
+                    .setMessage(reverted.getFullMessage()).setSign(false).call();
+            return amended.getName();
+        } catch (GitAPIException e) {
+            throw new IllegalStateException("Demo revert failed", e);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 }

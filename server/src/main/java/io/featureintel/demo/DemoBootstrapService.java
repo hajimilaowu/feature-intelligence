@@ -9,6 +9,10 @@ import io.featureintel.git.GitQueries;
 import io.featureintel.git.RepositoryService;
 import io.featureintel.git.ScanReport;
 import io.featureintel.git.ScanService;
+import io.featureintel.impact.CiStatusService;
+import io.featureintel.impact.NotificationService;
+import io.featureintel.impact.NotificationStatus;
+import io.featureintel.impact.Views;
 import io.featureintel.people.PersonService;
 import io.featureintel.project.BusinessDomain;
 import io.featureintel.project.Project;
@@ -63,9 +67,12 @@ public class DemoBootstrapService {
     private final GitQueries git;
     private final DemoProperties properties;
     private final JdbcClient jdbc;
+    private final CiStatusService ci;
+    private final NotificationService notifications;
 
     DemoBootstrapService(ProjectService projects, RepositoryService repositories, ScanService scans, FeatureService features,
-                         PersonService people, GitQueries git, DemoProperties properties, JdbcClient jdbc) {
+                         PersonService people, GitQueries git, DemoProperties properties, JdbcClient jdbc,
+                         CiStatusService ci, NotificationService notifications) {
         this.projects = projects;
         this.repositories = repositories;
         this.scans = scans;
@@ -74,6 +81,8 @@ public class DemoBootstrapService {
         this.git = git;
         this.properties = properties;
         this.jdbc = jdbc;
+        this.ci = ci;
+        this.notifications = notifications;
     }
 
     public boolean exists() {
@@ -90,13 +99,14 @@ public class DemoBootstrapService {
             }
             jdbc.sql("delete from project where id = ?").param(existing.get().id()).update();
         }
+        Instant base = Instant.now();
         Path dir = properties.directory().resolve(PROJECT_KEY);
         try {
             FileSystemUtils.deleteRecursively(dir);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        Map<String, Path> repoPaths = new DemoRepositoryGenerator(42L, Instant.now()).generate(dir);
+        Map<String, Path> repoPaths = new DemoRepositoryGenerator(42L, base).generate(dir);
 
         Project project = projects.create(PROJECT_KEY, "金融交易系统（演示）",
                 "模拟的金融交易研发项目：3 个仓库、11 位虚构开发者，用于演示 Feature Intelligence。所有数据均为虚构。");
@@ -133,7 +143,34 @@ public class DemoBootstrapService {
                 features.linkModule(PROJECT_KEY, f.key(), moduleIds.get(f.homeModule()));
             }
         }
+        simulateRecentActivity(project, repoPaths.get("platform"), base);
         return new DemoSummary(PROJECT_KEY, reports, features.list(project.id()).size());
+    }
+
+    /**
+     * Shows the change notification flow: two changes reach develop (one merge, one direct commit), CI reports on
+     * both, a few recipients react, then the failing change is reverted, which closes its open notifications.
+     */
+    private void simulateRecentActivity(Project project, Path platform, Instant base) {
+        long platformId = git.repositories(project.id()).stream().filter(r -> r.name().equals("platform"))
+                .findFirst().orElseThrow().id();
+        DemoRepositoryGenerator.Activity activity = DemoRepositoryGenerator.simulateIntegration(platform, base);
+        ci.record(platformId, activity.ruleEngineMerge(), "build", "success", null);
+        ci.record(platformId, activity.limitChange(), "build", "failure", null);
+        scans.scan(platformId);
+
+        long zhao = people.resolveOwnerReference(project.id(), "zhao.lei@demo.local").orElseThrow().id();
+        for (Views.NotificationView n : notifications.list(project.id(), zhao, NotificationStatus.PENDING, 50)) {
+            if (n.change().sha().equals(activity.limitChange())) {
+                notifications.transition(n.id(), NotificationStatus.RESOLVED, "已核对：授信检查只读额度余额，这次改动不影响授信。", zhao, null);
+            } else if (n.change().sha().equals(activity.ruleEngineMerge())) {
+                notifications.transition(n.id(), NotificationStatus.IN_PROGRESS, null, zhao, null);
+            }
+        }
+
+        String revert = DemoRepositoryGenerator.revert(platform, activity.limitChange(), base);
+        ci.record(platformId, revert, "build", "success", null);
+        scans.scan(platformId);
     }
 
     public List<CodeRepository> repositories() {

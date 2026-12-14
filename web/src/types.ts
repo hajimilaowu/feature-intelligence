@@ -177,3 +177,68 @@ export interface AiSession {
   files: string[];
   modules: string[];
 }
+
+export type NotificationStatus = 'PENDING' | 'IN_PROGRESS' | 'RESOLVED' | 'IGNORED';
+export type CiState = 'PENDING' | 'SUCCESS' | 'FAILURE' | 'UNKNOWN';
+
+export interface CiCheck {
+  name: string;
+  state: CiState;
+  url: string | null;
+  updatedAt: string;
+}
+
+export interface ChangeView {
+  eventId: number;
+  kind: 'MERGE' | 'REVERT' | 'DUPLICATE';
+  status: 'ACTIVE' | 'REVERTED';
+  repository: string;
+  branch: string;
+  sha: string;
+  title: string;
+  sourceBranch: string | null;
+  author: PersonRef | null;
+  committedAt: string;
+  featureKey: string | null;
+  featureName: string | null;
+  modules: string[];
+  files: number;
+  linesAdded: number;
+  linesDeleted: number;
+  ci: { state: CiState; checks: CiCheck[] };
+  duplicateOfEventId: number | null;
+  revertsEventId: number | null;
+  notifications: Partial<Record<NotificationStatus, number>>;
+}
+
+export interface ImpactReason {
+  kind: string;
+  featureKey: string | null;
+  featureName: string | null;
+  modules: string[];
+  files: string[];
+  branch: string | null;
+  confirmation: Confirmation | null;
+  detail: string;
+}
+
+export interface ChangeNotification {
+  id: number;
+  status: NotificationStatus;
+  note: string | null;
+  recipient: PersonRef;
+  reasons: ImpactReason[];
+  change: ChangeView;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface NotificationTransition {
+  from: NotificationStatus | null;
+  to: NotificationStatus;
+  actor: 'USER' | 'SYSTEM';
+  actorPerson: PersonRef | null;
+  note: string | null;
+  at: string;
+}

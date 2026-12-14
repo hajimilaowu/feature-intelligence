@@ -1,47 +1,353 @@
-import { useEffect, useState } from 'react';
-import { api } from '../api';
-import type { CodeRepository } from '../types';
+import { useCallback, useEffect, useState } from 'react';
+import { api, ApiError } from '../api';
+import type {
+  ChangeNotification,
+  ChangeView,
+  CiState,
+  CodeRepository,
+  FeatureMap,
+  NotificationStatus,
+  NotificationTransition,
+} from '../types';
+import { changeKindLabel, ciLabel, notificationStatusLabel, reasonLabel, shortTime } from '../labels';
 
-export function NotificationsPage({ project }: { project: string }) {
+const STORAGE_KEY = 'fi.me';
+const FILTERS: { id: NotificationStatus | 'ALL'; label: string }[] = [
+  { id: 'PENDING', label: '待处理' },
+  { id: 'IN_PROGRESS', label: '处理中' },
+  { id: 'RESOLVED', label: '已解决' },
+  { id: 'IGNORED', label: '已忽略' },
+  { id: 'ALL', label: '全部' },
+];
+
+export function CiBadge({ state }: { state: CiState }) {
+  return <span className={`badge ci-${state.toLowerCase()}`}>{ciLabel[state]}</span>;
+}
+
+function NotificationBadge({ status }: { status: NotificationStatus }) {
+  return <span className={`badge note-${status.toLowerCase()}`}>{notificationStatusLabel[status]}</span>;
+}
+
+function ChangeLine({ change }: { change: ChangeView }) {
+  return (
+    <div className="muted change-line">
+      <code>{change.repository}</code> · {change.branch} · <code>{change.sha.slice(0, 7)}</code>
+      {change.author && <> · {change.author.name}</>} · {shortTime(change.committedAt)}
+      {change.sourceBranch && <> · 来自 {change.sourceBranch}</>}
+    </div>
+  );
+}
+
+type Action = { to: NotificationStatus; label: string; note: 'none' | 'optional' | 'required'; primary?: boolean };
+
+function actionsFor(status: NotificationStatus): Action[] {
+  switch (status) {
+    case 'PENDING':
+      return [
+        { to: 'IN_PROGRESS', label: '开始处理', note: 'none', primary: true },
+        { to: 'RESOLVED', label: '已解决', note: 'optional' },
+        { to: 'IGNORED', label: '忽略', note: 'required' },
+      ];
+    case 'IN_PROGRESS':
+      return [
+        { to: 'RESOLVED', label: '已解决', note: 'optional', primary: true },
+        { to: 'IGNORED', label: '忽略', note: 'required' },
+        { to: 'PENDING', label: '放回待处理', note: 'none' },
+      ];
+    default:
+      return [{ to: 'PENDING', label: '重新打开', note: 'none' }];
+  }
+}
+
+interface CardProps {
+  notification: ChangeNotification;
+  me: number | null;
+  showRecipient: boolean;
+  onMoved: (n: ChangeNotification) => void;
+  onStale: () => void;
+}
+
+function NotificationCard({ notification: n, me, showRecipient, onMoved, onStale }: CardProps) {
+  const [pending, setPending] = useState<Action | null>(null);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [history, setHistory] = useState<NotificationTransition[] | null>(null);
+
+  const move = (action: Action, text?: string) => {
+    setBusy(true);
+    setError(null);
+    api
+      .moveNotification(n.id, n.version, { status: action.to, note: text?.trim() || undefined, actorPersonId: me })
+      .then((updated) => {
+        setPending(null);
+        setNote('');
+        setHistory(null);
+        onMoved(updated);
+      })
+      .catch((e: Error) => {
+        if (e instanceof ApiError && e.status === 409) {
+          setError('这条通知刚被别人改过，已经刷新，请再看一眼。');
+          onStale();
+        } else {
+          setError(e.message);
+        }
+      })
+      .finally(() => setBusy(false));
+  };
+
+  const click = (action: Action) => {
+    if (action.note === 'none') move(action);
+    else {
+      setPending(action);
+      setNote('');
+    }
+  };
+
+  const toggleHistory = () => {
+    if (history) setHistory(null);
+    else api.notificationHistory(n.id).then(setHistory).catch((e: Error) => setError(e.message));
+  };
+
+  const c = n.change;
+  return (
+    <li className={`notification status-${n.status.toLowerCase()}`} aria-label={`通知 ${c.title}`}>
+      <div className="notification-head">
+        <div>
+          <NotificationBadge status={n.status} /> <span className="badge">{changeKindLabel(c.kind, c.status)}</span>{' '}
+          <CiBadge state={c.ci.state} /> <strong>{c.title}</strong>
+          {c.featureKey && (
+            <span className="muted">
+              {' '}
+              · {c.featureKey} {c.featureName}
+            </span>
+          )}
+        </div>
+        {showRecipient && <div className="muted">发给 {n.recipient.name}</div>}
+      </div>
+      <ChangeLine change={c} />
+      <ul className="reasons" aria-label="为什么通知你">
+        {n.reasons.map((r, i) => (
+          <li key={i}>
+            <span className="badge reason">{reasonLabel[r.kind] ?? r.kind}</span> {r.detail}
+            {r.confirmation === 'INFERRED' && <span className="muted">（系统推断）</span>}
+            {r.files.length > 0 && (
+              <div className="muted files">
+                涉及 {r.files.map((f) => (
+                  <code key={f}>{f}</code>
+                ))}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {n.note && (
+        <p className="note">
+          <span className="muted">处理说明：</span>
+          {n.note}
+        </p>
+      )}
+      {error && <p className="error">{error}</p>}
+      {pending ? (
+        <div className="note-form">
+          <label>
+            {pending.note === 'required' ? '忽略原因（必填，其他人能看到）' : '处理说明（可选）'}
+            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={2000} />
+          </label>
+          <button
+            onClick={() => move(pending, note)}
+            disabled={busy || (pending.note === 'required' && note.trim() === '')}
+          >
+            确认{pending.label}
+          </button>
+          <button className="secondary" onClick={() => setPending(null)} disabled={busy}>
+            取消
+          </button>
+        </div>
+      ) : (
+        <div className="actions">
+          {actionsFor(n.status).map((a) => (
+            <button key={a.to} className={a.primary ? '' : 'secondary'} onClick={() => click(a)} disabled={busy}>
+              {a.label}
+            </button>
+          ))}
+          <button className="link" onClick={toggleHistory}>
+            {history ? '收起记录' : '查看记录'}
+          </button>
+        </div>
+      )}
+      {history && (
+        <ol className="history" aria-label="处理记录">
+          {history.map((t, i) => (
+            <li key={i}>
+              {shortTime(t.at)} {t.actor === 'SYSTEM' ? '系统' : (t.actorPerson?.name ?? '有人')}
+              {t.from ? ` 把状态从「${notificationStatusLabel[t.from]}」改为「${notificationStatusLabel[t.to]}」` : ' 创建了通知'}
+              {t.note && <span className="muted">：{t.note}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </li>
+  );
+}
+
+function RecentChanges({ changes, repos }: { changes: ChangeView[]; repos: CodeRepository[] }) {
+  return (
+    <section aria-label="最近合入集成分支的变更">
+      <h2 className="section-title">最近合入集成分支的变更</h2>
+      <p className="muted">
+        只有合入集成分支（
+        {repos.map((r, i) => (
+          <span key={r.id}>
+            {i > 0 && '；'}
+            <code>{r.name}</code>：{r.integrationBranches.join('、')}
+          </span>
+        ))}
+        ）的变更才会做影响分析。个人分支上的提交、实验都不会通知别人。
+      </p>
+      {changes.length === 0 ? (
+        <div className="empty">还没有新的合入。第一次扫描只记录基线，之后合入集成分支的变更会出现在这里。</div>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>变更</th>
+                <th>Feature</th>
+                <th>模块</th>
+                <th>CI</th>
+                <th>通知</th>
+              </tr>
+            </thead>
+            <tbody>
+              {changes.map((c) => {
+                const counts = c.notifications;
+                const open = (counts.PENDING ?? 0) + (counts.IN_PROGRESS ?? 0);
+                const total = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0);
+                return (
+                  <tr key={c.eventId}>
+                    <td className="nowrap">{shortTime(c.committedAt)}</td>
+                    <td>
+                      <span className="badge">{changeKindLabel(c.kind, c.status)}</span> {c.title}
+                      <ChangeLine change={c} />
+                    </td>
+                    <td>{c.featureKey ? `${c.featureKey} ${c.featureName ?? ''}` : <span className="muted">未识别</span>}</td>
+                    <td>{c.modules.length ? c.modules.join('、') : <span className="muted">无</span>}</td>
+                    <td>
+                      <CiBadge state={c.ci.state} />
+                    </td>
+                    <td className="nowrap">
+                      {c.kind === 'DUPLICATE' ? (
+                        <span className="muted">内容已分析过，不重复通知</span>
+                      ) : total === 0 ? (
+                        <span className="muted">无需通知</span>
+                      ) : (
+                        `${total} 人，${open} 条未处理`
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function NotificationsPage({ map }: { map: FeatureMap }) {
+  const project = map.project.key;
+  const [me, setMe] = useState<number | null>(() => {
+    const saved = Number(localStorage.getItem(STORAGE_KEY));
+    return map.people.some((p) => p.id === saved) ? saved : null;
+  });
+  const [filter, setFilter] = useState<NotificationStatus | 'ALL'>('PENDING');
+  const [notifications, setNotifications] = useState<ChangeNotification[] | null>(null);
+  const [changes, setChanges] = useState<ChangeView[]>([]);
   const [repos, setRepos] = useState<CodeRepository[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
+  const load = useCallback(() => {
+    api
+      .notifications(project, { recipient: me ?? undefined })
+      .then((list) => {
+        setNotifications(list);
+        setError(null);
+      })
+      .catch((e: Error) => setError(e.message));
+    api.changes(project).then(setChanges).catch(() => setChanges([]));
+  }, [project, me]);
+
+  useEffect(load, [load]);
   useEffect(() => {
     api.repositories(project).then(setRepos).catch(() => setRepos([]));
   }, [project]);
 
+  const pick = (value: string) => {
+    const id = value ? Number(value) : null;
+    setMe(id);
+    if (id) localStorage.setItem(STORAGE_KEY, String(id));
+    else localStorage.removeItem(STORAGE_KEY);
+  };
+
+  const replace = (updated: ChangeNotification) => {
+    setNotifications((list) => list?.map((n) => (n.id === updated.id ? updated : n)) ?? null);
+    api.changes(project).then(setChanges).catch(() => undefined);
+  };
+
+  const count = (status: NotificationStatus | 'ALL') =>
+    notifications?.filter((n) => status === 'ALL' || n.status === status).length ?? 0;
+  const shown = notifications?.filter((n) => filter === 'ALL' || n.status === filter) ?? null;
+
   return (
     <div>
-      <div className="empty">
-        <strong>还没有变更通知。</strong>
-        <p>
-          变更影响分析在第三阶段上线。上线后，只有代码合入下面的集成分支时才会做项目级影响分析，并按依赖关系通知相关 Feature 的负责人。
-          个人分支上的提交、实验和回滚都不会打扰其他人。
-        </p>
-      </div>
-      <h2 className="section-title">当前配置的集成分支</h2>
-      <ul className="plain">
-        {repos.map((r) => (
-          <li key={r.id}>
-            <code>{r.name}</code>：{r.integrationBranches.join('、')}
-            {r.lastScannedAt && <span className="muted"> · 最近扫描 {r.lastScannedAt.slice(0, 16).replace('T', ' ')}</span>}
-          </li>
+      <label className="picker">
+        我是：
+        <select value={me ?? ''} onChange={(e) => pick(e.target.value)} aria-label="选择你自己">
+          <option value="">所有人（查看项目里的全部通知）</option>
+          {map.people.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}（{p.email}）
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="muted">
+        有人把代码合入集成分支时，系统按依赖关系、共享模块、模块维护人和正在开发的分支找出受影响的人，作者本人不会收到。
+        回滚会自动关闭还没处理的通知。
+      </p>
+
+      <div className="filters" role="tablist" aria-label="按状态筛选">
+        {FILTERS.map((f) => (
+          <button
+            key={f.id}
+            role="tab"
+            aria-selected={filter === f.id}
+            className={filter === f.id ? 'filter active' : 'filter'}
+            onClick={() => setFilter(f.id)}
+          >
+            {f.label} {count(f.id)}
+          </button>
         ))}
-      </ul>
-      <h2 className="section-title">通知状态</h2>
-      <ul className="states">
-        <li>
-          <span className="badge">待处理</span> 新收到、还没人看
-        </li>
-        <li>
-          <span className="badge">处理中</span> 负责人已认领
-        </li>
-        <li>
-          <span className="badge conf-confirmed">已解决</span> 已确认没有问题或已修复
-        </li>
-        <li>
-          <span className="badge conf-rejected">已忽略</span> 需要填写忽略原因
-        </li>
-      </ul>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {shown == null ? (
+        !error && <p className="muted">加载中…</p>
+      ) : shown.length === 0 ? (
+        <div className="empty">
+          {filter === 'PENDING' ? '没有待处理的通知。' : `没有「${FILTERS.find((f) => f.id === filter)?.label}」的通知。`}
+        </div>
+      ) : (
+        <ul className="notifications" aria-label="变更通知">
+          {shown.map((n) => (
+            <NotificationCard key={n.id} notification={n} me={me} showRecipient={me == null} onMoved={replace} onStale={load} />
+          ))}
+        </ul>
+      )}
+
+      <RecentChanges changes={changes} repos={repos} />
     </div>
   );
 }

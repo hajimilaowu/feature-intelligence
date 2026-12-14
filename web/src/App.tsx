@@ -102,7 +102,7 @@ export default function App() {
         ) : tab === 'mine' ? (
           <MyFeaturesPage map={map} onChanged={loadMap} />
         ) : (
-          <NotificationsPage project={map.project.key} />
+          <NotificationsPage map={map} />
         )}
       </main>
     </div>
