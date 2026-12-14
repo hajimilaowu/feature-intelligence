@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import type { FeatureDetail, FeatureMap } from './types';
+import type { AiSession, FeatureDetail, FeatureMap } from './types';
 
 const zhang = { id: 1, name: '张伟', email: 'zhang.wei@demo.local' };
 const zhao = { id: 7, name: '赵磊', email: 'zhao.lei@demo.local' };
@@ -112,6 +112,26 @@ const detail: FeatureDetail = {
   baselines: [],
 };
 
+const session: AiSession = {
+  id: 31,
+  tool: 'claude-code',
+  repository: 'platform',
+  branch: 'feature/FT-001-swap-limit-check',
+  stage: 'PERSONAL',
+  featureKey: 'FT-001',
+  featureName: '互换交易',
+  personId: 1,
+  personName: '张伟',
+  model: 'claude-test',
+  startedAt: '2026-12-14T09:00:00Z',
+  lastEventAt: '2026-12-14T09:30:00Z',
+  endedAt: null,
+  endReason: null,
+  fileEdits: 3,
+  files: ['limit/src/LimitCheck.java', 'limit/src/SwapRule.java'],
+  modules: ['limit'],
+};
+
 type Handler = (url: string, init?: RequestInit) => unknown;
 
 function mockFetch(handler: Handler) {
@@ -135,6 +155,8 @@ function defaultHandler(url: string): unknown {
   if (url === '/api/v1/projects/fintrade/features?owner=1') return [detail.feature];
   if (url === '/api/v1/projects/fintrade/repositories')
     return [{ id: 1, name: 'platform', integrationBranches: ['develop'], lastScannedAt: '2026-12-14T10:00:00Z' }];
+  if (url === '/api/v1/projects/fintrade/harness/sessions?feature=FT-001') return [session];
+  if (url === '/api/v1/projects/fintrade/harness/sessions?person=1') return [];
   if (url.startsWith('/api/v1/ownership/')) return {};
   return undefined;
 }
@@ -189,6 +211,27 @@ describe('App', () => {
     const list = await screen.findByRole('list', { name: '我负责的 Feature' });
     expect(within(list).getByText('互换交易')).toBeInTheDocument();
     expect(localStorage.getItem('fi.me')).toBe('1');
+  });
+
+  it('shows recent AI sessions on a feature', async () => {
+    mockFetch(defaultHandler);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'FT-001 互换交易' }));
+    const sessions = await screen.findByRole('list', { name: '最近的 AI 会话' });
+    expect(within(sessions).getByText('Claude Code')).toBeInTheDocument();
+    expect(within(sessions).getByText('进行中')).toBeInTheDocument();
+    expect(within(sessions).getByText(/改了 2 个文件/)).toBeInTheDocument();
+    expect(within(sessions).getByText('个人分支')).toBeInTheDocument();
+  });
+
+  it('offers the hook install command on my features when I have no AI sessions yet', async () => {
+    mockFetch(defaultHandler);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: '我的 Feature' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '选择你自己' }), '1');
+    const mine = await screen.findByRole('region', { name: '我最近的 AI 会话' });
+    expect(await within(mine).findByText(/还没有记录到你的 AI 会话/)).toBeInTheDocument();
+    expect(within(mine).getByLabelText('Claude Code 安装命令').textContent).toContain('install --tool claude-code --url http://localhost');
   });
 
   it('explains when notifications will arrive and shows integration branches', async () => {

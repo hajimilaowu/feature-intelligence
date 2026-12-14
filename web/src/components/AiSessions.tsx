@@ -1,0 +1,89 @@
+import { useEffect, useState } from 'react';
+import { api } from '../api';
+import type { AiSession } from '../types';
+
+const toolLabel: Record<string, string> = {
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+};
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+interface Props {
+  project: string;
+  featureKey?: string;
+  personId?: number;
+  /** Shown when there are no sessions yet. */
+  emptyText: string;
+}
+
+export function AiSessions({ project, featureKey, personId, emptyText }: Props) {
+  const [sessions, setSessions] = useState<AiSession[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSessions(null);
+    api
+      .aiSessions(project, { feature: featureKey, person: personId })
+      .then(setSessions)
+      .catch((e: Error) => setError(e.message));
+  }, [project, featureKey, personId]);
+
+  if (error) return <p className="error">AI 会话加载失败：{error}</p>;
+  if (!sessions) return <p className="muted">加载中…</p>;
+  if (sessions.length === 0) return <p className="muted">{emptyText}</p>;
+  return (
+    <ul className="plain sessions" aria-label="最近的 AI 会话">
+      {sessions.map((s) => (
+        <li key={s.id}>
+          <strong>{toolLabel[s.tool] ?? s.tool}</strong>{' '}
+          <span className="muted">{formatTime(s.startedAt)}</span>
+          {s.endedAt == null && <> <span className="badge">进行中</span></>}
+          {' · '}
+          {s.personName ?? '未识别的开发者'}
+          {s.featureKey && !featureKey && (
+            <>
+              {' · '}
+              {s.featureKey} {s.featureName}
+            </>
+          )}
+          <div className="muted">
+            <code>
+              {s.repository}:{s.branch}
+            </code>{' '}
+            <span className={s.stage === 'PERSONAL' ? 'stage-personal' : 'stage-shared'}>
+              {s.stage === 'PERSONAL' ? '个人分支' : '共享分支'}
+            </span>
+            {' · '}
+            {s.fileEdits > 0 ? `改了 ${s.files.length} 个文件` : '还没有改文件'}
+            {s.modules.length > 0 && <>（模块 {s.modules.map((m) => (m === '.' ? '仓库根目录' : m)).join('、')}）</>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One-time setup a developer runs in their own clone. */
+export function HarnessInstallCard() {
+  const origin = typeof window === 'undefined' ? 'http://localhost:8080' : window.location.origin;
+  const download = `curl -fsS ${origin}/api/v1/harness/fi-hook.py -o /tmp/fi-hook.py`;
+  return (
+    <div className="install-card">
+      <h4>把 AI 编码工具接进来</h4>
+      <p className="muted">
+        在你自己的仓库目录里运行一次。之后每次打开 Claude Code 或 Codex，它都会先知道当前分支对应哪个 Feature、负责人是谁、哪些
+        Feature 依赖它。只上传分支和改动的文件路径，不上传提示词和对话内容。
+      </p>
+      <pre aria-label="Claude Code 安装命令">
+        {download}
+        {'\n'}python3 /tmp/fi-hook.py install --tool claude-code --url {origin}
+      </pre>
+      <p className="muted">
+        用 Codex 时把 <code>claude-code</code> 换成 <code>codex</code>，然后在 Codex 里运行一次 <code>/hooks</code> 信任这个仓库的配置。
+      </p>
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-import type { CodeRepository, Feature, FeatureDetail, FeatureMap, Project } from './types';
+import type { AiSession, CodeRepository, Feature, FeatureDetail, FeatureMap, Project } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -39,5 +39,12 @@ export const api = {
     request<Feature>(`/api/v1/projects/${p(project)}/features/${p(key)}/owner/confirm`, { method: 'POST' }),
   confirmOwnership: (id: number) => request<unknown>(`/api/v1/ownership/${id}/confirm`, { method: 'POST' }),
   rejectOwnership: (id: number) => request<unknown>(`/api/v1/ownership/${id}/reject`, { method: 'POST' }),
+  aiSessions: (project: string, filter: { feature?: string; person?: number }) => {
+    const q = new URLSearchParams();
+    if (filter.feature) q.set('feature', filter.feature);
+    if (filter.person) q.set('person', String(filter.person));
+    const qs = q.toString();
+    return request<AiSession[]>(`/api/v1/projects/${p(project)}/harness/sessions${qs ? `?${qs}` : ''}`);
+  },
   bootstrapDemo: () => request<unknown>('/api/v1/demo/bootstrap', { method: 'POST' }),
 };

@@ -11,6 +11,7 @@ WORKDIR /src/server
 COPY server/pom.xml ./
 RUN mvn -B -q dependency:go-offline
 COPY server/src ./src
+COPY integrations /src/integrations
 COPY --from=web /src/web/dist /src/web/dist
 # Tests run in CI (they need git and an embedded PostgreSQL); the image only packages.
 RUN mvn -B -q -Pwith-web -DskipTests package

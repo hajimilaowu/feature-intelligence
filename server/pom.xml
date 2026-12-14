@@ -103,6 +103,15 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource><directory>src/main/resources</directory></resource>
+            <!-- The harness hook adapter is served by the API so developers can install it with one command. -->
+            <resource>
+                <directory>${project.basedir}/../integrations</directory>
+                <targetPath>integrations</targetPath>
+                <includes><include>fi-hook.py</include></includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

@@ -157,3 +157,23 @@ export interface CodeRepository {
   integrationBranches: string[];
   lastScannedAt: string | null;
 }
+
+export interface AiSession {
+  id: number;
+  tool: string;
+  repository: string | null;
+  branch: string | null;
+  stage: 'PERSONAL' | 'SHARED' | string;
+  featureKey: string | null;
+  featureName: string | null;
+  personId: number | null;
+  personName: string | null;
+  model: string | null;
+  startedAt: string;
+  lastEventAt: string;
+  endedAt: string | null;
+  endReason: string | null;
+  fileEdits: number;
+  files: string[];
+  modules: string[];
+}

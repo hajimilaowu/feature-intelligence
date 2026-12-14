@@ -5,7 +5,7 @@ ownership and cross-feature impact up to date automatically, so developers can f
 
 以 Feature 为中心的轻量 AI 研发协作工作台：自动维护项目功能地图、负责人和上下游影响，让开发者上班更省心。
 
-**Status:** phase 1 (Git integration, feature management, project feature map) — see [docs/PHASE-1.md](docs/PHASE-1.md).
+**Status:** phase 2 (AI harness integration for Claude Code and Codex) on top of phase 1 (Git integration, feature management, project feature map) — see [docs/PHASE-1.md](docs/PHASE-1.md) and [docs/PHASE-2.md](docs/PHASE-2.md).
 
 ## Quick start
 
@@ -28,11 +28,24 @@ All demo data is generated: fictional people, repositories and features. No real
 | --- | --- | --- |
 | `server/` (Spring Boot 4, Spring Modulith, JDBC, Flyway, JGit) | `mvn -B verify` (embedded PostgreSQL, no Docker needed) | `java -jar target/*.jar --spring.profiles.active=demo` |
 | `web/` (React, Vite, TypeScript) | `npm test && npm run build` | `npm run dev` (proxies `/api` to `:8080`) |
+| `integrations/` (hook adapter, Python 3 stdlib) | `python3 -m unittest discover -s integrations -p 'test_*.py'` | `python3 integrations/fi-hook.py --help` |
 
 Live UI smoke test against a running server: `cd web && FI_SMOKE_URL=http://localhost:8080 npm run smoke`.
 
 Configuration (environment variables): `FI_DB_URL`, `FI_DB_USER`, `FI_DB_PASSWORD`, `FI_PORT`,
 `FI_GIT_WORKSPACE`, `FI_DEMO_ENABLED`, `FI_DEMO_BOOTSTRAP`.
+
+## Connect an AI coding tool
+
+Run once inside your own clone (Python 3 only, no packages):
+
+```bash
+curl -fsS http://localhost:8080/api/v1/harness/fi-hook.py -o /tmp/fi-hook.py
+python3 /tmp/fi-hook.py install --tool claude-code --url http://localhost:8080   # or --tool codex
+```
+
+New sessions then start with the branch's feature, owners and dependents. Only branch metadata and edited file paths are sent;
+prompts, replies and transcripts never leave the machine. Details: [docs/PHASE-2.md](docs/PHASE-2.md).
 
 ## Key APIs
 
@@ -40,6 +53,10 @@ Configuration (environment variables): `FI_DB_URL`, `FI_DB_USER`, `FI_DB_PASSWOR
 | --- | --- |
 | `GET /api/v1/projects/{key}/map` | Feature map grouped by business domain, with module ownership |
 | `GET /api/v1/context/branch?project=&repository=&branch=` | Feature context for a branch (for AI harness hooks) |
+| `POST /api/v1/harness/hooks` | Hook events from Claude Code / Codex (SessionStart returns the context to inject) |
+| `POST /api/v1/harness/context` | Preview the context a new session would get, without recording |
+| `GET /api/v1/projects/{key}/harness/sessions?feature=&person=` | Recent AI sessions with edited files and modules |
+| `GET /api/v1/harness/fi-hook.py` | Download the local hook adapter |
 | `/api/v1/projects/{key}/features[/{featureKey}]` | Feature CRUD, links, dependencies, baselines |
 | `POST /api/v1/ownership/{id}/confirm` · `/reject` | Confirm or reject an inferred owner |
 | `POST /api/v1/projects/{key}/scan` | Rescan all repositories of a project |
@@ -47,4 +64,4 @@ Configuration (environment variables): `FI_DB_URL`, `FI_DB_USER`, `FI_DB_PASSWOR
 ## Docs
 
 [PRD](docs/PRD.md) · [Architecture](docs/ARCHITECTURE.md) · [Research](docs/RESEARCH.md) ·
-[Risks & MVP](docs/RISKS-AND-MVP.md) · [ADRs](docs/adr) · [Phase 1](docs/PHASE-1.md)
+[Risks & MVP](docs/RISKS-AND-MVP.md) · [ADRs](docs/adr) · [Phase 1](docs/PHASE-1.md) · [Phase 2](docs/PHASE-2.md)

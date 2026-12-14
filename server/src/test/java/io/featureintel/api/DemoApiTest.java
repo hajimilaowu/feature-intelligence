@@ -150,4 +150,44 @@ class DemoApiTest {
         List<JsonNode> mine = new ArrayList<>(list(r.body()));
         assertThat(mine).isNotEmpty().allSatisfy(f -> assertThat(f.get("ownerPersonId").asLong()).isEqualTo(zhangWei));
     }
+
+    @Test
+    void hookEndpointInjectsContextAndRecordsSession() throws Exception {
+        JsonNode treasury = list(call("GET", "/api/v1/projects/fintrade/repositories", null).body()).stream()
+                .filter(r -> r.get("name").asString().equals("treasury")).findFirst().orElseThrow();
+        String root = treasury.get("localPath").asString();
+        String start = """
+                {"tool":"claude-code","event":"SessionStart","sessionId":"api-test-1","userEmail":"zhang.wei@demo.local",
+                 "repository":{"root":"%s","branch":"feature/FT-002-cashflow-rounding"}}""".formatted(root);
+        Response r = call("POST", "/api/v1/harness/hooks", start);
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.body().get("recognized").asBoolean()).isTrue();
+        assertThat(r.body().get("featureKey").asString()).isEqualTo("FT-002");
+        assertThat(r.body().get("context").asString()).contains("FT-002");
+
+        String edit = """
+                {"tool":"claude-code","event":"PostToolUse","sessionId":"api-test-1","toolName":"Edit",
+                 "files":["cashflow/src/main/java/Cashflow.java"],
+                 "repository":{"root":"%s","branch":"feature/FT-002-cashflow-rounding"}}""".formatted(root);
+        assertThat(call("POST", "/api/v1/harness/hooks", edit).status()).isEqualTo(200);
+
+        Response sessions = call("GET", "/api/v1/projects/fintrade/harness/sessions?feature=FT-002", null);
+        assertThat(sessions.status()).isEqualTo(200);
+        JsonNode session = list(sessions.body()).stream()
+                .filter(s -> s.get("tool").asString().equals("claude-code")).findFirst().orElseThrow();
+        assertThat(session.get("fileEdits").asInt()).isEqualTo(1);
+        assertThat(session.get("personName").asString()).isNotBlank();
+
+        Response bad = call("POST", "/api/v1/harness/hooks", "{\"tool\":\"x\",\"event\":\"Nope\",\"sessionId\":\"1\",\"repository\":{\"root\":\"/x\"}}");
+        assertThat(bad.status()).isEqualTo(400);
+    }
+
+    @Test
+    void hookScriptCanBeDownloaded() throws Exception {
+        HttpResponse<String> res = http.send(HttpRequest.newBuilder(URI.create(
+                "http://localhost:" + environment.getProperty("local.server.port") + "/api/v1/harness/fi-hook.py")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(res.statusCode()).isEqualTo(200);
+        assertThat(res.body()).startsWith("#!/usr/bin/env python3").contains("def run_hook");
+    }
 }

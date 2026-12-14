@@ -6,7 +6,7 @@
 
 ```
                 ┌─────────────────────── Feature Intelligence (单个 Spring Boot 应用) ───────────────────────┐
-  Web UI ──REST─┤  featuremap   feature   ownership   git   people   project   │ harness* context* impact*  │
+  Web UI ──REST─┤  featuremap   feature   ownership   git   people   project   │ harness  context* impact*  │
   CLI*   ──REST─┤        ▲         ▲          ▲         ▲      ▲                │ notification* knowledge*   │
   MCP*   ───────┤        └─────────┴──── Spring Modulith 应用事件（outbox）─────┘ testintel*                 │
   Webhook* ─────┤                                                                                            │
@@ -42,7 +42,7 @@
 | `ownership` | 负责人推断（打分 + 证据）与人工确认 | 1 |
 | `featuremap` | 项目功能地图视图模型（只读聚合） | 1 |
 | `demo` | 生成模拟金融交易仓库和演示数据（仅 `demo` profile） | 1 |
-| `harness` | Harness Adapter 层：统一事件协议、Claude Code / Codex 适配 | 2 |
+| `harness` | Harness Adapter 层：统一事件协议、Claude Code / Codex 适配（已实现：会话与开发事件、上下文注入、本机脚本 `integrations/fi-hook.py`） | 2 ✓ |
 | `context` | Feature 上下文组装（供 MCP、Hooks 使用） | 2 |
 | `impact` | 依赖图谱、合并监听、影响分析 | 3 |
 | `notification` | 通知去重、状态机 | 3 |
