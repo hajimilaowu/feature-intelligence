@@ -17,6 +17,9 @@ spring:
 server:
   port: ${FI_PORT:8080}
   shutdown: graceful
+  # Behind a TLS-terminating reverse proxy set FI_FORWARD_HEADERS=framework, so sign-in redirects use the public
+  # https address. Leave it at none when clients reach the server directly (they could otherwise spoof the host).
+  forward-headers-strategy: ${FI_FORWARD_HEADERS:none}
 
 management:
   endpoints:
@@ -26,7 +29,8 @@ management:
 
 fi:
   git:
-    workspace: ${FI_WORKSPACE:${java.io.tmpdir}/feature-intelligence}
+    # Where remote repositories are cloned. FI_WORKSPACE is the older name and still works.
+    workspace: ${FI_GIT_WORKSPACE:${FI_WORKSPACE:${java.io.tmpdir}/feature-intelligence}}
   demo:
     enabled: ${FI_DEMO_ENABLED:false}
     bootstrap-on-start: ${FI_DEMO_BOOTSTRAP:false}

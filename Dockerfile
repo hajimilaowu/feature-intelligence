@@ -22,6 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /
 USER fi
 WORKDIR /app
 COPY --from=server /src/server/target/feature-intelligence-server-*.jar app.jar
-ENV FI_GIT_WORKSPACE=/app/data/git
+ENV FI_GIT_WORKSPACE=/app/data/git \
+    FI_DEMO_DIR=/app/data/demo
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
