@@ -1,0 +1,201 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import App from './App';
+import type { FeatureDetail, FeatureMap } from './types';
+
+const zhang = { id: 1, name: '张伟', email: 'zhang.wei@demo.local' };
+const zhao = { id: 7, name: '赵磊', email: 'zhao.lei@demo.local' };
+const huang = { id: 8, name: '黄丽', email: 'huang.li@demo.local' };
+
+const map: FeatureMap = {
+  project: { key: 'fintrade', name: '金融交易系统（演示）', description: null },
+  stats: { repositories: 3, activeBranches: 12, features: 2, draftFeatures: 1, modules: 10, people: 3, unconfirmedOwners: 4 },
+  domains: [
+    {
+      id: 1,
+      name: '交易业务',
+      features: [
+        {
+          key: 'FT-001',
+          name: '互换交易',
+          description: null,
+          status: 'ACTIVE',
+          confirmation: 'CONFIRMED',
+          owner: { person: zhang, source: 'COMMIT_HISTORY', confirmation: 'INFERRED' },
+          branches: [{ repository: 'platform', name: 'feature/FT-001-swap-limit-check', kind: 'FEATURE', exclusiveCommits: 2, deleted: false }],
+          modules: ['platform/limit'],
+          dependsOn: [],
+          dependedBy: [],
+        },
+      ],
+    },
+    {
+      id: null,
+      name: '未归类',
+      features: [
+        {
+          key: 'FT-009',
+          name: 'swift mt300 format',
+          description: null,
+          status: 'DRAFT',
+          confirmation: 'INFERRED',
+          owner: null,
+          branches: [],
+          modules: [],
+          dependsOn: [],
+          dependedBy: [],
+        },
+      ],
+    },
+  ],
+  modules: [
+    {
+      id: 10,
+      repository: 'platform',
+      path: 'limit',
+      name: 'limit',
+      maintainer: {
+        ownershipId: 55,
+        person: zhao,
+        score: 0.62,
+        source: 'COMMIT_HISTORY',
+        confirmation: 'INFERRED',
+        evidence: { commits: 7, linesChanged: 40 },
+      },
+      codeowners: [{ ownershipId: 56, person: huang, score: 1, source: 'CODEOWNERS', confirmation: 'INFERRED', evidence: {} }],
+      recentModifier: null,
+      reviewer: null,
+      contributors: [],
+      rejected: [],
+      features: ['FT-001'],
+    },
+  ],
+  people: [zhang, zhao, huang],
+};
+
+const detail: FeatureDetail = {
+  feature: {
+    id: 1,
+    key: 'FT-001',
+    name: '互换交易',
+    description: '利率互换',
+    domainId: 1,
+    domainName: '交易业务',
+    status: 'ACTIVE',
+    ownerPersonId: 1,
+    ownerSource: 'COMMIT_HISTORY',
+    ownerConfirmation: 'INFERRED',
+    requirementVersion: null,
+    designVersion: null,
+    source: 'DEMO_SEED',
+    confirmation: 'CONFIRMED',
+    updatedAt: '2026-12-01T00:00:00Z',
+    version: 1,
+  },
+  branches: [
+    {
+      id: 3,
+      repositoryName: 'platform',
+      branchName: 'feature/FT-001-swap-limit-check',
+      kind: 'FEATURE',
+      deleted: false,
+      exclusiveCommits: 2,
+      lastCommitAt: null,
+      source: 'BRANCH_NAME',
+      confirmation: 'INFERRED',
+    },
+  ],
+  modules: [],
+  dependsOn: [],
+  dependedBy: [{ id: 9, featureKey: 'FT-004', featureName: '借贷展期', description: null, source: 'MANUAL', confirmation: 'CONFIRMED' }],
+  baselines: [],
+};
+
+type Handler = (url: string, init?: RequestInit) => unknown;
+
+function mockFetch(handler: Handler) {
+  const calls: { url: string; method: string }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method ?? 'GET' });
+      const body = handler(url, init);
+      if (body === undefined) return new Response('{"detail":"not found"}', { status: 404 });
+      return new Response(JSON.stringify(body), { status: 200 });
+    }),
+  );
+  return calls;
+}
+
+function defaultHandler(url: string): unknown {
+  if (url === '/api/v1/projects') return [{ id: 1, key: 'fintrade', name: '金融交易系统（演示）', description: null }];
+  if (url === '/api/v1/projects/fintrade/map') return map;
+  if (url === '/api/v1/projects/fintrade/features/FT-001') return detail;
+  if (url === '/api/v1/projects/fintrade/features?owner=1') return [detail.feature];
+  if (url === '/api/v1/projects/fintrade/repositories')
+    return [{ id: 1, name: 'platform', integrationBranches: ['develop'], lastScannedAt: '2026-12-14T10:00:00Z' }];
+  if (url.startsWith('/api/v1/ownership/')) return {};
+  return undefined;
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+describe('App', () => {
+  it('offers to generate the demo project when there are no projects', async () => {
+    const calls = mockFetch((url) => (url === '/api/v1/projects' ? [] : url === '/api/v1/demo/bootstrap' ? {} : undefined));
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: '生成演示项目' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/v1/demo/bootstrap' && c.method === 'POST')).toBe(true));
+  });
+
+  it('shows the feature map grouped by domain with personal work highlighted', async () => {
+    mockFetch(defaultHandler);
+    render(<App />);
+    const trading = await screen.findByRole('region', { name: '业务域 交易业务' });
+    expect(within(trading).getByText('互换交易')).toBeInTheDocument();
+    expect(within(trading).getByText('1 个分支在个人开发中（2 个提交未合入）')).toBeInTheDocument();
+    const unclassified = screen.getByRole('region', { name: '业务域 未归类' });
+    expect(within(unclassified).getByText('草稿')).toBeInTheDocument();
+    expect(within(unclassified).getByText('系统推断')).toBeInTheDocument();
+  });
+
+  it('opens feature details with branch stage and dependents', async () => {
+    mockFetch(defaultHandler);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'FT-001 互换交易' }));
+    const panel = await screen.findByRole('region', { name: 'FT-001 详情' });
+    expect(within(panel).getByText('个人开发中 · 2 个提交未合入')).toBeInTheDocument();
+    expect(within(panel).getByText(/FT-004/)).toBeInTheDocument();
+  });
+
+  it('lets a user reject an inferred maintainer', async () => {
+    const calls = mockFetch(defaultHandler);
+    render(<App />);
+    await screen.findByText('赵磊');
+    await userEvent.click(screen.getByRole('button', { name: '不是 TA' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/v1/ownership/55/reject' && c.method === 'POST')).toBe(true));
+  });
+
+  it('shows my features after I pick myself and remembers the choice', async () => {
+    mockFetch(defaultHandler);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: '我的 Feature' }));
+    expect(screen.getByText(/选好你自己以后/)).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '选择你自己' }), '1');
+    const list = await screen.findByRole('list', { name: '我负责的 Feature' });
+    expect(within(list).getByText('互换交易')).toBeInTheDocument();
+    expect(localStorage.getItem('fi.me')).toBe('1');
+  });
+
+  it('explains when notifications will arrive and shows integration branches', async () => {
+    mockFetch(defaultHandler);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: '变更通知中心' }));
+    expect(await screen.findByText('还没有变更通知。')).toBeInTheDocument();
+    expect(await screen.findByText(/develop/)).toBeInTheDocument();
+  });
+});

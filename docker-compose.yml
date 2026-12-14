@@ -1,0 +1,33 @@
+# Local / private deployment: PostgreSQL + Feature Intelligence with the mock demo project.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: feature_intelligence
+      POSTGRES_USER: fi
+      POSTGRES_PASSWORD: fi
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fi -d feature_intelligence"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      FI_DB_URL: jdbc:postgresql://db:5432/feature_intelligence
+      FI_DB_USER: fi
+      FI_DB_PASSWORD: fi
+      SPRING_PROFILES_ACTIVE: demo
+    ports:
+      - "8080:8080"
+    volumes:
+      - app-data:/app/data
+
+volumes:
+  db-data:
+  app-data:
