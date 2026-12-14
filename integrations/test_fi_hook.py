@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -153,6 +154,77 @@ class FiHookTest(unittest.TestCase):
         data = json.loads((self.repo / ".codex" / "hooks.json").read_text())
         self.assertEqual(data["hooks"]["PostToolUse"][0]["matcher"], fi_hook.CODEX_EDIT_TOOLS)
         self.assertEqual(data["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 1)
+
+    def test_opencode_and_pi_get_a_generated_plugin_that_uninstall_removes(self):
+        for tool, relative in (("opencode", ".opencode/plugins/feature-intelligence.js"),
+                               ("pi", ".pi/extensions/feature-intelligence.js")):
+            self.install(tool)
+            plugin = self.repo / relative
+            source = plugin.read_text()
+            self.assertIn(json.dumps(str(self.home / "fi-hook.py")), source)
+            self.assertIn(json.dumps(sys.executable), source)
+            self.assertIn(f'const TOOL = "{tool}"', source)
+            exclude = (self.repo / ".git" / "info" / "exclude").read_text().splitlines()
+            self.assertIn("/" + relative, exclude)
+            r = self.run_script("uninstall", "--tool", tool)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertFalse(plugin.exists())
+        status = subprocess.run(["git", "-C", str(self.repo), "status", "--porcelain"], capture_output=True, text=True)
+        self.assertEqual(status.stdout.strip(), "")
+
+        mine = self.repo / ".opencode" / "plugins" / "feature-intelligence.js"
+        mine.write_text("export const Mine = async () => ({});\n")
+        self.run_script("uninstall", "--tool", "opencode")
+        self.assertTrue(mine.exists(), "a file the user wrote is never deleted")
+
+    @unittest.skipUnless(shutil.which("node"), "node is needed to run the generated plugins")
+    def test_generated_plugins_report_sessions_and_edits_and_add_context(self):
+        self.install("opencode")
+        self.install("pi")
+        repo = json.dumps(str(self.repo))
+        driver = self.repo.parent / "driver.mjs"
+        driver.write_text(f"""
+import {{ pathToFileURL }} from "node:url";
+const repo = {repo};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const oc = await import(pathToFileURL(repo + "/.opencode/plugins/feature-intelligence.js").href);
+const hooks = await oc.FeatureIntelligence({{ directory: repo, worktree: repo }});
+await hooks.event({{ event: {{ type: "session.created", properties: {{ info: {{ id: "oc-1" }} }} }} }});
+const out = {{ system: ["base"] }};
+await hooks["experimental.chat.system.transform"]({{ sessionID: "oc-1" }}, out);
+await hooks["tool.execute.after"]({{ tool: "edit", sessionID: "oc-1", callID: "c1", args: {{ filePath: repo + "/cashflow/src/A.java" }} }}, {{}});
+await hooks["tool.execute.after"]({{ tool: "read", sessionID: "oc-1", callID: "c2", args: {{ filePath: repo + "/README.md" }} }}, {{}});
+await sleep(1500);
+await hooks.event({{ event: {{ type: "session.deleted", properties: {{ info: {{ id: "oc-1" }} }} }} }});
+
+const handlers = {{}};
+const pi = {{ on: (name, fn) => {{ handlers[name] = fn; }} }};
+const ext = await import(pathToFileURL(repo + "/.pi/extensions/feature-intelligence.js").href);
+ext.default(pi);
+const ctx = {{ cwd: repo, sessionManager: {{ getSessionId: () => "pi-1" }} }};
+await handlers.session_start({{ reason: "startup" }}, ctx);
+const turn = await handlers.before_agent_start({{ systemPrompt: "base" }}, ctx);
+await handlers.tool_result({{ toolName: "write", input: {{ path: "ledger/New.java" }}, isError: false }}, ctx);
+await sleep(1500);
+await handlers.session_shutdown({{ reason: "quit" }}, ctx);
+console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemPrompt }}));
+""")
+        self.server.requests.clear()
+        r = subprocess.run(["node", str(driver)], cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        result = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertEqual(result["opencodeSystem"], ["base", "# Feature FT-002"])
+        self.assertEqual(result["piSystem"], "base\n\n# Feature FT-002")
+
+        calls = [(b["tool"], b["sessionId"], b["event"], b["files"]) for _, b in self.server.requests]
+        self.assertEqual(calls, [
+            ("opencode", "oc-1", "SessionStart", []),
+            ("opencode", "oc-1", "PostToolUse", ["cashflow/src/A.java"]),
+            ("opencode", "oc-1", "SessionEnd", []),
+            ("pi", "pi-1", "SessionStart", []),
+            ("pi", "pi-1", "PostToolUse", ["ledger/New.java"]),
+            ("pi", "pi-1", "SessionEnd", []),
+        ])
 
     # ---- hook calls
 
