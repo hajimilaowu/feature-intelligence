@@ -4,6 +4,7 @@ import type { FeatureMap, Project, SessionInfo, Viewer } from './types';
 import { FeatureMapPage } from './pages/FeatureMapPage';
 import { MyFeaturesPage } from './pages/MyFeaturesPage';
 import { NotificationsPage } from './pages/NotificationsPage';
+import { LookupBox } from './components/LookupBox';
 
 type Tab = 'map' | 'mine' | 'notifications';
 
@@ -146,12 +147,17 @@ export default function App() {
           </div>
         ) : !map || !viewer ? (
           !error && <p className="muted">加载中…</p>
-        ) : tab === 'map' ? (
-          <FeatureMapPage map={map} onChanged={loadMap} />
-        ) : tab === 'mine' ? (
-          <MyFeaturesPage map={map} viewer={viewer} onChanged={loadMap} />
         ) : (
-          <NotificationsPage map={map} viewer={viewer} />
+          <>
+            <LookupBox key={map.project.key} project={map.project.key} />
+            {tab === 'map' ? (
+              <FeatureMapPage map={map} onChanged={loadMap} />
+            ) : tab === 'mine' ? (
+              <MyFeaturesPage map={map} viewer={viewer} onChanged={loadMap} />
+            ) : (
+              <NotificationsPage map={map} viewer={viewer} />
+            )}
+          </>
         )}
       </main>
     </div>

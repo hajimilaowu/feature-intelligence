@@ -272,3 +272,85 @@ export interface PersonInfo {
   primaryEmail: string;
   emails: string[];
 }
+
+export type LookupIntent = 'OWNER' | 'RECENT' | 'DEPENDENTS' | 'OVERVIEW';
+
+export interface LookupTarget {
+  kind: 'FEATURE' | 'MODULE' | 'FILE';
+  label: string;
+  featureKey: string | null;
+  repository: string | null;
+  path: string | null;
+  modules: string[];
+}
+
+export interface LookupOwner {
+  target: string;
+  module: string | null;
+  personId: number;
+  name: string;
+  email: string;
+  role: 'FEATURE_OWNER' | 'MAINTAINER' | 'CODEOWNER' | 'CONTRIBUTOR' | 'RECENT_MODIFIER';
+  score: number | null;
+  confirmation: Confirmation | null;
+  evidence: Record<string, unknown>;
+}
+
+export interface LookupRecentChange {
+  target: string;
+  repository: string;
+  path: string;
+  sha: string;
+  authorName: string;
+  authorEmail: string;
+  personId: number | null;
+  committedAt: string;
+  title: string;
+}
+
+export interface LookupDependent {
+  target: string;
+  featureKey: string;
+  featureName: string;
+  ownerName: string | null;
+  relation: 'DEPENDS_ON_TARGET' | 'USES_MODULE' | 'TARGET_DEPENDS_ON';
+  via: string | null;
+  confirmation: Confirmation;
+}
+
+export interface LookupResult {
+  query: string;
+  intent: LookupIntent;
+  answer: string | null;
+  targets: LookupTarget[];
+  owners: LookupOwner[];
+  recentChanges: LookupRecentChange[];
+  dependents: LookupDependent[];
+  hints: string[];
+}
+
+export type TestReasonKind =
+  | 'CHANGED_IN_THIS_CHANGE'
+  | 'TESTS_CHANGED_CLASS'
+  | 'CO_CHANGED'
+  | 'SAME_MODULE'
+  | 'DEPENDENT_FEATURE';
+
+export interface SuggestedTest {
+  repository: string;
+  path: string;
+  module: string | null;
+  name: string;
+  score: number;
+  reasons: { kind: TestReasonKind; detail: string }[];
+}
+
+export interface TestPlan {
+  eventId: number;
+  repository: string;
+  sha: string;
+  title: string;
+  tests: SuggestedTest[];
+  commands: { repository: string; module: string; command: string }[];
+  notes: string[];
+}

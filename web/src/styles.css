@@ -132,3 +132,20 @@ a.button {
   display: inline-block; text-decoration: none; background: var(--accent); color: #fff; border-radius: 6px; padding: 6px 14px;
 }
 .sign-in { max-width: 560px; }
+
+/* Knowledge lookup */
+.lookup { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 0 0 16px; }
+.lookup-form { display: flex; gap: 8px; }
+.lookup-form input { flex: 1; font: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+.lookup .examples { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.lookup-result .answer { font-size: 15px; margin: 10px 0 6px; }
+.lookup-result code { margin-right: 6px; }
+.lookup-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.lookup-columns h3 { font-size: 13px; margin: 8px 0 4px; color: var(--muted); }
+.lookup-columns ul { margin: 0; padding-left: 18px; }
+
+/* Test suggestions */
+.test-plan { margin-top: 8px; border-top: 1px dashed var(--border); padding-top: 6px; }
+.test-plan ol { margin: 0 0 6px; padding-left: 20px; }
+.test-plan .badge { margin-left: 4px; }
+.test-plan pre { background: #f4f5f7; border-radius: 6px; padding: 6px 8px; overflow-x: auto; margin: 4px 0; font-size: 12px; }

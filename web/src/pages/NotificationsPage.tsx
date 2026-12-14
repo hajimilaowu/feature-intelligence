@@ -11,6 +11,7 @@ import type {
   NotificationTransition,
 } from '../types';
 import { changeKindLabel, ciLabel, notificationStatusLabel, reasonLabel, shortTime } from '../labels';
+import { TestPlanPanel } from '../components/TestPlanPanel';
 
 const STORAGE_KEY = 'fi.me';
 const FILTERS: { id: NotificationStatus | 'ALL'; label: string }[] = [
@@ -76,6 +77,7 @@ function NotificationCard({ notification: n, me, canAct, showRecipient, onMoved,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<NotificationTransition[] | null>(null);
+  const [showTests, setShowTests] = useState(false);
 
   const move = (action: Action, text?: string) => {
     setBusy(true);
@@ -177,8 +179,14 @@ function NotificationCard({ notification: n, me, canAct, showRecipient, onMoved,
           <button className="link" onClick={toggleHistory}>
             {history ? '收起记录' : '查看记录'}
           </button>
+          {c.kind !== 'DUPLICATE' && (
+            <button className="link" onClick={() => setShowTests(!showTests)}>
+              {showTests ? '收起测试建议' : '建议跑的测试'}
+            </button>
+          )}
         </div>
       )}
+      {showTests && <TestPlanPanel eventId={c.eventId} />}
       {history && (
         <ol className="history" aria-label="处理记录">
           {history.map((t, i) => (
@@ -195,6 +203,7 @@ function NotificationCard({ notification: n, me, canAct, showRecipient, onMoved,
 }
 
 function RecentChanges({ changes, repos }: { changes: ChangeView[]; repos: CodeRepository[] }) {
+  const [openTests, setOpenTests] = useState<number | null>(null);
   return (
     <section aria-label="最近合入集成分支的变更">
       <h2 className="section-title">最近合入集成分支的变更</h2>
@@ -234,6 +243,12 @@ function RecentChanges({ changes, repos }: { changes: ChangeView[]; repos: CodeR
                     <td>
                       <span className="badge">{changeKindLabel(c.kind, c.status)}</span> {c.title}
                       <ChangeLine change={c} />
+                      {c.kind !== 'DUPLICATE' && (
+                        <button className="link" onClick={() => setOpenTests(openTests === c.eventId ? null : c.eventId)}>
+                          {openTests === c.eventId ? '收起测试建议' : '建议跑的测试'}
+                        </button>
+                      )}
+                      {openTests === c.eventId && <TestPlanPanel eventId={c.eventId} />}
                     </td>
                     <td>{c.featureKey ? `${c.featureKey} ${c.featureName ?? ''}` : <span className="muted">未识别</span>}</td>
                     <td>{c.modules.length ? c.modules.join('、') : <span className="muted">无</span>}</td>

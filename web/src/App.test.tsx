@@ -318,7 +318,7 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '忽略' }));
     const confirm = screen.getByRole('button', { name: '确认忽略' });
     expect(confirm).toBeDisabled();
-    await userEvent.type(screen.getByRole('textbox'), '互换不使用新的 DSL');
+    await userEvent.type(screen.getByRole('textbox', { name: /忽略原因/ }), '互换不使用新的 DSL');
     await userEvent.click(confirm);
     await waitFor(() => expect(calls.some((c) => c.url === '/api/v1/notifications/7' && c.method === 'PATCH')).toBe(true));
     const patch = calls.find((c) => c.method === 'PATCH')!;
@@ -382,5 +382,68 @@ describe('App', () => {
     expect(screen.getByText(/还没有出现在这个项目的提交里/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '开始处理' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '查看记录' })).toBeInTheDocument();
+  });
+
+  it('answers who owns a class with the evidence behind it', async () => {
+    const calls = mockFetch((url, init) => {
+      if (url.startsWith('/api/v1/projects/fintrade/lookup'))
+        return {
+          query: '谁负责 LimitService',
+          intent: 'OWNER',
+          answer: 'platform:limit 主要由 赵磊 维护（12 次提交）。CODEOWNERS 写的是 黄丽，可能需要更新。',
+          targets: [
+            { kind: 'FILE', label: 'platform:limit/src/main/java/LimitService.java', featureKey: null, repository: 'platform', path: 'limit/src/main/java/LimitService.java', modules: ['platform:limit'] },
+          ],
+          owners: [
+            { target: 'platform:limit/src/main/java/LimitService.java', module: 'platform:limit', personId: 7, name: '赵磊', email: 'zhao.lei@demo.local', role: 'MAINTAINER', score: 0.62, confirmation: 'INFERRED', evidence: { commits: 12, linesChanged: 80 } },
+          ],
+          recentChanges: [
+            { target: 'platform:limit/src/main/java/LimitService.java', repository: 'platform', path: 'limit/src/main/java/LimitService.java', sha: 'abcdef1234567', authorName: '刘洋', authorEmail: 'liu.yang@demo.local', personId: 4, committedAt: '2026-12-13T08:00:00Z', title: 'Release limit on early termination' },
+          ],
+          dependents: [],
+          hints: [],
+        };
+      return defaultHandler(url, init);
+    });
+    render(<App />);
+    const box = await screen.findByRole('search');
+    await userEvent.type(within(box).getByRole('textbox', { name: '问一个问题' }), '谁负责 LimitService');
+    await userEvent.click(within(box).getByRole('button', { name: '查找' }));
+    const result = await screen.findByLabelText('查找结果');
+    expect(within(result).getByText(/主要由 赵磊 维护/)).toBeInTheDocument();
+    expect(within(result).getByText('维护人')).toBeInTheDocument();
+    expect(within(result).getByText('12 次提交，改动 80 行')).toBeInTheDocument();
+    expect(within(result).getByText(/Release limit on early termination/)).toBeInTheDocument();
+    expect(calls.some((c) => c.url === `/api/v1/projects/fintrade/lookup?q=${encodeURIComponent('谁负责 LimitService')}`)).toBe(true);
+  });
+
+  it('suggests which tests to run for a change, with a command to run them', async () => {
+    mockFetch((url, init) => {
+      if (url === `/api/v1/changes/${change.eventId}/tests`)
+        return {
+          eventId: change.eventId,
+          repository: 'platform',
+          sha: change.sha,
+          title: change.title,
+          tests: [
+            { repository: 'platform', path: 'limit/src/test/java/LimitServiceTest.java', module: 'platform:limit', name: 'LimitServiceTest', score: 100, reasons: [{ kind: 'CHANGED_IN_THIS_CHANGE', detail: '这次变更改了这个测试' }] },
+            { repository: 'trade-core', path: 'lending/src/test/java/LendingServiceTest.java', module: 'trade-core:lending', name: 'LendingServiceTest', score: 30, reasons: [{ kind: 'DEPENDENT_FEATURE', detail: 'FT-004 拆借 依赖 FT-008 额度' }] },
+          ],
+          commands: [{ repository: 'platform', module: 'platform:limit', command: 'mvn -pl limit test -Dtest=LimitServiceTest -Dsurefire.failIfNoSpecifiedTests=false' }],
+          notes: [],
+        };
+      return defaultHandler(url, init);
+    });
+    localStorage.setItem('fi.me', '1');
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: '变更通知中心' }));
+    const list = await screen.findByRole('list', { name: '变更通知' });
+    const card = within(list).getByRole('listitem', { name: /通知 Merge branch/ });
+    await userEvent.click(within(card).getByRole('button', { name: '建议跑的测试' }));
+    const plan = await within(card).findByLabelText('建议跑的测试');
+    expect(within(plan).getByText('LimitServiceTest')).toBeInTheDocument();
+    expect(within(plan).getByText('本次改了它')).toBeInTheDocument();
+    expect(within(plan).getByText('下游 Feature')).toBeInTheDocument();
+    expect(within(plan).getByLabelText('运行 platform:limit 的测试')).toHaveTextContent('mvn -pl limit test -Dtest=LimitServiceTest');
   });
 });
