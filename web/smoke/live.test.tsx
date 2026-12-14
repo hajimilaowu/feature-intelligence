@@ -57,4 +57,25 @@ describe('live smoke test against the demo project', () => {
     expect(within(changes).getByText('CI 失败')).toBeInTheDocument();
     expect(within(changes).getAllByText('trade-core').length).toBeGreaterThan(0);
   });
+
+  it('finds an owner and suggests tests for a merged change', async () => {
+    render(<App />);
+    const box = await screen.findByRole('region', { name: '找负责人和知识' }, { timeout: 10000 });
+    await userEvent.type(within(box).getByRole('textbox', { name: '问一个问题' }), '谁负责 TradeLedgerService');
+    await userEvent.click(within(box).getByRole('button', { name: '查找' }));
+    const result = await within(box).findByLabelText('查找结果', undefined, { timeout: 10000 });
+    expect(within(result).getByLabelText('负责人')).toHaveTextContent('李娜');
+
+    await userEvent.click(screen.getByRole('tab', { name: '变更通知中心' }));
+    const changes = await screen.findByRole('region', { name: '最近合入集成分支的变更' }, { timeout: 10000 });
+    const row = (await within(changes).findAllByRole('row')).find((r) => {
+      const text = r.textContent ?? '';
+      return /Release limit on early termination/.test(text) && !/Revert/.test(text);
+    });
+    expect(row).toBeDefined();
+    await userEvent.click(within(row!).getByRole('button', { name: '建议跑的测试' }));
+    const plan = await screen.findByLabelText('建议跑的测试', undefined, { timeout: 10000 });
+    expect(plan).toHaveTextContent('LimitServiceTest');
+    expect(within(plan).getByLabelText('运行 platform:limit 的测试')).toHaveTextContent(/mvn -pl limit test -Dtest=\S*LimitServiceTest/);
+  });
 });

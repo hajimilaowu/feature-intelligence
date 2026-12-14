@@ -295,11 +295,14 @@ public class LookupService {
         List<Owner> mine = owners.stream().filter(o -> o.target().equals(label)).toList();
         List<RecentChange> myRecent = recent.stream().filter(r -> r.target().equals(label)).toList();
         List<Dependent> myDeps = dependents.stream().filter(d -> d.target().equals(label)).toList();
+        // A file's full label ("repo:long/path/File.java") reads badly in a sentence; the target list shows the path.
+        String spoken = first.target().kind() == TargetKind.FILE
+                ? first.target().path().substring(first.target().path().lastIndexOf('/') + 1) : label;
         return switch (intent) {
-            case OWNER -> ownerSentence(label, mine);
-            case RECENT -> recentSentence(label, myRecent);
-            case DEPENDENTS -> dependentSentence(first, label, myDeps);
-            case OVERVIEW -> ownerSentence(label, mine) + " " + recentSentence(label, myRecent);
+            case OWNER -> ownerSentence(spoken, mine);
+            case RECENT -> recentSentence(spoken, myRecent);
+            case DEPENDENTS -> dependentSentence(first, spoken, myDeps);
+            case OVERVIEW -> ownerSentence(spoken, mine) + " " + recentSentence(spoken, myRecent);
         };
     }
 

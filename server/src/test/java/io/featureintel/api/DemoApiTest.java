@@ -320,7 +320,7 @@ class DemoApiTest {
                 .filter(o -> o.get("role").asString().equals("MAINTAINER")).findFirst().orElseThrow();
         assertThat(maintainer.get("email").asString()).isEqualTo("li.na@demo.local");
         assertThat(maintainer.get("evidence").get("commits").asInt()).isPositive();
-        assertThat(r.body().get("answer").asString()).contains("李娜").contains("维护");
+        assertThat(r.body().get("answer").asString()).startsWith("TradeLedgerService.java ").contains("李娜").contains("维护");
         assertThat(list(r.body().get("recentChanges"))).isNotEmpty();
     }
 
