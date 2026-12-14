@@ -53,6 +53,11 @@ public class GitQueries {
                 .query(GitQueries::mapRepo).optional();
     }
 
+    /** All registered repositories across projects (used to locate a developer's local clone). */
+    public List<CodeRepository> allRepositories() {
+        return jdbc.sql("select " + REPO_COLUMNS + " from code_repository order by id").query(GitQueries::mapRepo).list();
+    }
+
     public List<Branch> branchesOfProject(long projectId) {
         return branches("r.project_id = ?", projectId);
     }

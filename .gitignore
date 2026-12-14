@@ -13,3 +13,4 @@ node_modules/
 # Local data
 .data/
 .env
+__pycache__/

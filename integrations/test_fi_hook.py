@@ -1,0 +1,199 @@
+"""Tests for fi-hook.py. Run: python3 -m unittest discover -s integrations -p 'test_*.py'"""
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("fi_hook", HERE / "fi-hook.py")
+fi_hook = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fi_hook)
+
+
+def git(cwd, *args):
+    subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True)
+
+
+class FakeServer:
+    """Records POSTs and answers like the Feature Intelligence hook endpoint."""
+
+    def __init__(self):
+        self.requests = []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                outer.requests.append((self.path, body))
+                answer = {"recognized": True, "featureKey": "FT-002",
+                          "context": "# Feature FT-002" if body.get("event") in ("SessionStart", "Preview") else None}
+                data = json.dumps(answer).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        self.httpd = HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_port}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+
+
+class FiHookTest(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.repo = base / "treasury"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "develop")
+        git(self.repo, "config", "user.email", "zhang.wei@demo.local")
+        git(self.repo, "config", "user.name", "Zhang Wei")
+        git(self.repo, "config", "commit.gpgsign", "false")
+        git(self.repo, "remote", "add", "origin", "git@git.example.internal:fintrade/treasury.git")
+        (self.repo / "README.md").write_text("x")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "init")
+        git(self.repo, "checkout", "-q", "-b", "feature/FT-002-cashflow-rounding")
+        self.server = FakeServer()
+        self.env = {**os.environ, "FI_HOME": str(self.home)}
+        self.env.pop("FI_URL", None)
+        self.env.pop("FI_PROJECT", None)
+
+    def tearDown(self):
+        self.server.close()
+        self.tmp.cleanup()
+
+    def run_script(self, *args, stdin=""):
+        return subprocess.run([sys.executable, str(HERE / "fi-hook.py"), *args], cwd=self.repo, env=self.env,
+                              input=stdin, capture_output=True, text=True, timeout=30)
+
+    def install(self, tool):
+        r = self.run_script("install", "--tool", tool, "--url", self.server.url, "--project", "fintrade")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def hook(self, tool, event):
+        return self.run_script("hook", tool, stdin=json.dumps(event))
+
+    # ---- parsing
+
+    def test_claude_edit_paths_are_made_repository_relative(self):
+        root = str(self.repo)
+        event = {"cwd": root + "/cashflow", "tool_input": {"file_path": root + "/cashflow/src/A.java"}}
+        self.assertEqual(fi_hook.edited_files(event, root), ["cashflow/src/A.java"])
+        event = {"cwd": root, "tool_input": {"file_path": "/etc/passwd"}}
+        self.assertEqual(fi_hook.edited_files(event, root), [])
+        event = {"cwd": root, "tool_input": {"notebook_path": "analysis/n.ipynb"}}
+        self.assertEqual(fi_hook.edited_files(event, root), ["analysis/n.ipynb"])
+
+    def test_codex_apply_patch_lists_every_touched_file(self):
+        patch = "\n".join(["*** Begin Patch", "*** Update File: cashflow/src/A.java", "@@", "-a", "+b",
+                           "*** Add File: ledger/src/New.java", "+class New {}",
+                           "*** Update File: old/Name.java", "*** Move to: new/Name.java",
+                           "*** Delete File: ../outside.txt", "*** End Patch"])
+        files = fi_hook.edited_files({"cwd": str(self.repo), "tool_input": {"command": patch}}, str(self.repo))
+        self.assertEqual(files, ["cashflow/src/A.java", "ledger/src/New.java", "old/Name.java", "new/Name.java"])
+
+    # ---- install / uninstall
+
+    def test_install_merges_with_user_hooks_and_is_idempotent(self):
+        settings = self.repo / ".claude" / "settings.local.json"
+        settings.parent.mkdir()
+        mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}
+        settings.write_text(json.dumps({"permissions": {"allow": ["Bash(ls)"]}, "hooks": {"PostToolUse": [mine]}}))
+
+        self.install("claude-code")
+        self.install("claude-code")
+        data = json.loads(settings.read_text())
+        self.assertEqual(data["permissions"], {"allow": ["Bash(ls)"]})
+        self.assertEqual(sorted(data["hooks"]), ["PostToolUse", "SessionEnd", "SessionStart", "Stop"])
+        post = data["hooks"]["PostToolUse"]
+        self.assertEqual(len(post), 2)
+        self.assertEqual(post[0], mine)
+        self.assertEqual(post[1]["matcher"], fi_hook.CLAUDE_EDIT_TOOLS)
+        self.assertIn("hook claude-code", post[1]["hooks"][0]["command"])
+        self.assertTrue((self.home / "fi-hook.py").exists())
+        exclude = (self.repo / ".git" / "info" / "exclude").read_text().splitlines()
+        self.assertEqual(exclude.count("/.claude/settings.local.json"), 1)
+        status = subprocess.run(["git", "-C", str(self.repo), "status", "--porcelain"], capture_output=True, text=True)
+        self.assertEqual(status.stdout.strip(), "")
+        config = json.loads((self.repo / ".git" / "feature-intelligence.json").read_text())
+        self.assertEqual(config, {"url": self.server.url, "project": "fintrade"})
+
+        r = self.run_script("uninstall", "--tool", "claude-code")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = json.loads(settings.read_text())
+        self.assertEqual(data["hooks"], {"PostToolUse": [mine]})
+
+    def test_codex_install_uses_codex_file_and_short_session_end(self):
+        self.install("codex")
+        data = json.loads((self.repo / ".codex" / "hooks.json").read_text())
+        self.assertEqual(data["hooks"]["PostToolUse"][0]["matcher"], fi_hook.CODEX_EDIT_TOOLS)
+        self.assertEqual(data["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 1)
+
+    # ---- hook calls
+
+    def test_session_start_prints_context_and_sends_only_metadata(self):
+        self.install("claude-code")
+        self.server.requests.clear()
+        r = self.hook("claude-code", {"session_id": "abc", "hook_event_name": "SessionStart", "cwd": str(self.repo),
+                                      "source": "startup", "model": "claude-x", "transcript_path": "/secret/t.jsonl",
+                                      "prompt": "do not send me"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "SessionStart")
+        self.assertEqual(out["hookSpecificOutput"]["additionalContext"], "# Feature FT-002")
+
+        path, body = self.server.requests[-1]
+        self.assertEqual(path, "/api/v1/harness/hooks")
+        self.assertEqual(body["repository"]["branch"], "feature/FT-002-cashflow-rounding")
+        self.assertEqual(body["repository"]["remoteUrl"], "git@git.example.internal:fintrade/treasury.git")
+        self.assertEqual(body["userEmail"], "zhang.wei@demo.local")
+        self.assertEqual(body["project"], "fintrade")
+        self.assertNotIn("do not send me", json.dumps(body))
+        self.assertNotIn("/secret/t.jsonl", json.dumps(body))
+
+    def test_post_tool_use_without_files_sends_nothing(self):
+        self.install("codex")
+        self.server.requests.clear()
+        r = self.hook("codex", {"session_id": "abc", "hook_event_name": "PostToolUse", "cwd": str(self.repo),
+                                "tool_name": "Bash", "tool_input": {"command": "ls"}})
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(self.server.requests, [])
+
+    def test_not_installed_or_server_down_never_breaks_the_tool(self):
+        r = self.hook("claude-code", {"session_id": "abc", "hook_event_name": "SessionStart", "cwd": str(self.repo)})
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+        self.install("claude-code")
+        self.server.close()
+        r = self.hook("claude-code", {"session_id": "abc", "hook_event_name": "SessionStart", "cwd": str(self.repo)})
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertIn("SessionStart", (self.home / "hook.log").read_text())
+
+        r = self.run_script("hook", "claude-code", stdin="not json")
+        self.assertEqual(r.returncode, 0)
+
+    def test_context_command_prints_preview(self):
+        self.install("claude-code")
+        r = self.run_script("context")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("# Feature FT-002", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

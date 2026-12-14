@@ -90,3 +90,10 @@ th { font-weight: 600; color: var(--muted); background: #fafbfc; }
   .stats { grid-template-columns: repeat(3, 1fr); }
   .with-panel, .my-layout { grid-template-columns: 1fr; }
 }
+
+.sessions li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.sessions li:last-child { border-bottom: none; }
+.my-ai { margin-top: 24px; }
+.install-card { margin-top: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+.install-card h4 { margin: 0 0 4px; }
+.install-card pre { background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12.5px; white-space: pre-wrap; word-break: break-all; }

@@ -29,6 +29,12 @@ describe('live smoke test against the demo project', () => {
     const zhang = within(picker).getByRole('option', { name: /zhang\.wei@demo\.local/ }) as HTMLOptionElement;
     await userEvent.selectOptions(picker, zhang.value);
     expect(await screen.findByRole('list', { name: '我负责的 Feature' })).toBeInTheDocument();
+    const myAi = screen.getByRole('region', { name: '我最近的 AI 会话' });
+    expect(within(myAi).getByLabelText('Claude Code 安装命令')).toHaveTextContent('/api/v1/harness/fi-hook.py');
+    if (process.env.FI_SMOKE_EXPECT_SESSIONS) {
+      const sessions = await within(myAi).findByRole('list', { name: '最近的 AI 会话' });
+      expect(within(sessions).getAllByText(/Claude Code|Codex/).length).toBeGreaterThan(0);
+    }
 
     await userEvent.click(screen.getByRole('tab', { name: '变更通知中心' }));
     expect(await screen.findByText('还没有变更通知。')).toBeInTheDocument();

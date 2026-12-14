@@ -3,6 +3,7 @@ import { api } from '../api';
 import type { Feature, FeatureMap } from '../types';
 import { FeatureDetailPanel } from '../components/FeatureDetailPanel';
 import { StatusBadge } from '../components/Badges';
+import { AiSessions, HarnessInstallCard } from '../components/AiSessions';
 
 const STORAGE_KEY = 'fi.me';
 
@@ -81,6 +82,18 @@ export function MyFeaturesPage({ map, onChanged }: Props) {
             />
           )}
         </div>
+      )}
+
+      {me != null && (
+        <section className="my-ai" aria-label="我最近的 AI 会话">
+          <h3>我最近的 AI 会话</h3>
+          <AiSessions
+            project={map.project.key}
+            personId={me}
+            emptyText="还没有记录到你的 AI 会话。按下面的命令接入以后，新开的会话会出现在这里。"
+          />
+          <HarnessInstallCard />
+        </section>
       )}
     </div>
   );
