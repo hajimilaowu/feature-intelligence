@@ -239,6 +239,18 @@ public final class DemoRepositoryGenerator {
                     /** Demo code for the Feature Intelligence sample project. Not real business logic. */
                     public class %s {
                     """.formatted(m.javaPackage(), m.className()));
+            write(testFile(dir, m, m.className() + "Test"), """
+                    package %s;
+
+                    /** Demo unit test. Not real business logic. */
+                    class %sTest {
+                    """.formatted(m.javaPackage(), m.className()));
+            write(testFile(dir, m, flowTestName(m)), """
+                    package %s;
+
+                    /** Demo end-to-end flow test for the %s module. Not real business logic. */
+                    class %s {
+                    """.formatted(m.javaPackage(), m.path(), flowTestName(m)));
         }
         write(dir.resolve("pom.xml"), """
                 <project><modelVersion>4.0.0</modelVersion>
@@ -265,6 +277,29 @@ public final class DemoRepositoryGenerator {
                     .append("    }\n");
         }
         Files.writeString(sourceFile(dir, module), sb.toString(), StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        // Tests move with the code, as in a real team: larger changes update the unit test, every third one the
+        // module's flow test. Deterministic, so the demo history (and every test that reads it) stays reproducible.
+        if (methods >= 3) {
+            Files.writeString(testFile(dir, module, module.className() + "Test"),
+                    "\n    // covers change " + Math.abs(seq * 31) + "\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        }
+        if (Math.floorMod(seq, 3) == 0) {
+            Files.writeString(testFile(dir, module, flowTestName(module)),
+                    "\n    // flow covers change " + Math.abs(seq * 31) + "\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        }
+    }
+
+    private static Path testFile(Path dir, DemoModule m, String className) {
+        return dir.resolve(m.path()).resolve("src/test/java").resolve(m.javaPackage().replace('.', '/')).resolve(className + ".java");
+    }
+
+    /** "trade-ledger" → "TradeLedgerFlowIT": a test that does not follow the class-name convention. */
+    static String flowTestName(DemoModule m) {
+        StringBuilder sb = new StringBuilder();
+        for (String part : m.path().split("-")) {
+            sb.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+        }
+        return sb.append("FlowIT").toString();
     }
 
     private static Path sourceFile(Path dir, DemoModule m) {

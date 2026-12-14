@@ -106,3 +106,25 @@ export function shortTime(iso: string): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+export const lookupRoleLabel: Record<string, string> = {
+  FEATURE_OWNER: 'Feature 负责人',
+  MAINTAINER: '维护人',
+  CODEOWNER: 'CODEOWNERS',
+  CONTRIBUTOR: '主要贡献者',
+  RECENT_MODIFIER: '最近修改人',
+};
+
+export const dependentRelationLabel: Record<string, string> = {
+  DEPENDS_ON_TARGET: '依赖它',
+  USES_MODULE: '使用这个模块',
+  TARGET_DEPENDS_ON: '它依赖',
+};
+
+export const testReasonLabel: Record<string, string> = {
+  CHANGED_IN_THIS_CHANGE: '本次改了它',
+  TESTS_CHANGED_CLASS: '同名测试',
+  CO_CHANGED: '经常一起改',
+  SAME_MODULE: '同一模块',
+  DEPENDENT_FEATURE: '下游 Feature',
+};

@@ -8,7 +8,11 @@ import type {
   FeatureMap,
   NotificationStatus,
   NotificationTransition,
+  LookupResult,
+  PersonInfo,
   Project,
+  SessionInfo,
+  TestPlan,
 } from './types';
 
 export class ApiError extends Error {
@@ -20,10 +24,22 @@ export class ApiError extends Error {
   }
 }
 
+/** The CSRF token Spring Security keeps in a cookie; signed-in pages echo it on every change. */
+export function csrfToken(): string | null {
+  const match = document.cookie.split('; ').find((c) => c.startsWith('XSRF-TOKEN='));
+  return match ? decodeURIComponent(match.slice('XSRF-TOKEN='.length)) : null;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const csrf = method === 'GET' ? null : csrfToken();
   const res = await fetch(path, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(csrf ? { 'X-XSRF-TOKEN': csrf } : {}),
+      ...(init?.headers ?? {}),
+    },
   });
   const text = await res.text();
   const body = text ? JSON.parse(text) : null;
@@ -37,6 +53,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const p = encodeURIComponent;
 
 export const api = {
+  session: () => request<SessionInfo>('/api/v1/session'),
+  /** The signed-in person in a project; null when nobody in it commits with the signed-in email yet. */
+  me: (project: string) =>
+    request<PersonInfo>(`/api/v1/projects/${p(project)}/me`).catch((e: unknown) => {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }),
+  /** Ends the session here and returns where to go next (the identity provider's sign-out page, or home). */
+  logout: () =>
+    request<{ redirect: string }>('/logout', { method: 'POST', headers: { Accept: 'application/json' } }),
   projects: () => request<Project[]>('/api/v1/projects'),
   featureMap: (project: string) => request<FeatureMap>(`/api/v1/projects/${p(project)}/map`),
   repositories: (project: string) => request<CodeRepository[]>(`/api/v1/projects/${p(project)}/repositories`),
@@ -76,5 +102,8 @@ export const api = {
       body: JSON.stringify(change),
     }),
   notificationHistory: (id: number) => request<NotificationTransition[]>(`/api/v1/notifications/${id}/history`),
+  lookup: (project: string, q: string) =>
+    request<LookupResult>(`/api/v1/projects/${p(project)}/lookup?q=${encodeURIComponent(q)}`),
+  testPlan: (eventId: number) => request<TestPlan>(`/api/v1/changes/${eventId}/tests`),
   bootstrapDemo: () => request<unknown>('/api/v1/demo/bootstrap', { method: 'POST' }),
 };

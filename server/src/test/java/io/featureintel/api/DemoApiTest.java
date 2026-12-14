@@ -302,4 +302,102 @@ class DemoApiTest {
         assertThat(list(push.body().get("scanned"))).singleElement()
                 .satisfies(s -> assertThat(s.get("repositoryName").asString()).isEqualTo("platform"));
     }
+
+    Response lookup(String q) throws Exception {
+        return call("GET", "/api/v1/projects/fintrade/lookup?q=" + java.net.URLEncoder.encode(q, java.nio.charset.StandardCharsets.UTF_8), null);
+    }
+
+    @Test
+    void lookupFindsTheOwnerOfAClassWithEvidence() throws Exception {
+        Response r = lookup("谁负责 TradeLedgerService？");
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.body().get("intent").asString()).isEqualTo("OWNER");
+        JsonNode target = r.body().get("targets").get(0);
+        assertThat(target.get("kind").asString()).isEqualTo("FILE");
+        assertThat(target.get("path").asString()).isEqualTo("trade-ledger/src/main/java/com/demo/trade/ledger/TradeLedgerService.java");
+        assertThat(list(target.get("modules"))).extracting(JsonNode::asString).containsExactly("trade-core:trade-ledger");
+        JsonNode maintainer = list(r.body().get("owners")).stream()
+                .filter(o -> o.get("role").asString().equals("MAINTAINER")).findFirst().orElseThrow();
+        assertThat(maintainer.get("email").asString()).isEqualTo("li.na@demo.local");
+        assertThat(maintainer.get("evidence").get("commits").asInt()).isPositive();
+        assertThat(r.body().get("answer").asString()).startsWith("TradeLedgerService.java ").contains("李娜").contains("维护");
+        assertThat(list(r.body().get("recentChanges"))).isNotEmpty();
+    }
+
+    @Test
+    void lookupPointsOutAStaleCodeownersEntry() throws Exception {
+        Response r = lookup("额度谁负责");
+        JsonNode target = r.body().get("targets").get(0);
+        assertThat(target.get("kind").asString()).isEqualTo("FEATURE");
+        assertThat(target.get("featureKey").asString()).isEqualTo("FT-008");
+        // The feature owner is huang.li, the code is now maintained by zhao.lei, and CODEOWNERS still names huang.li.
+        assertThat(r.body().get("answer").asString()).contains("黄丽").contains("赵磊").contains("CODEOWNERS");
+    }
+
+    @Test
+    void lookupListsRecentChangesNewestFirst() throws Exception {
+        Response r = lookup("最近谁改了 limit");
+        assertThat(r.body().get("intent").asString()).isEqualTo("RECENT");
+        assertThat(r.body().get("targets").get(0).get("label").asString()).isEqualTo("platform:limit");
+        List<JsonNode> recent = list(r.body().get("recentChanges")).stream()
+                .filter(c -> c.get("target").asString().equals("platform:limit")).toList();
+        assertThat(recent).isNotEmpty();
+        assertThat(recent).extracting(c -> c.get("committedAt").asString())
+                .isSortedAccordingTo(java.util.Comparator.reverseOrder());
+        assertThat(recent.getFirst().get("personId").isNull()).isFalse();
+        assertThat(r.body().get("answer").asString()).startsWith("最近一次修改是");
+    }
+
+    @Test
+    void lookupFollowsTheDependencyGraphBothWays() throws Exception {
+        Response r = lookup("谁依赖 FT-006");
+        assertThat(r.body().get("intent").asString()).isEqualTo("DEPENDENTS");
+        assertThat(list(r.body().get("dependents"))).extracting(d -> d.get("featureKey").asString())
+                .contains("FT-001", "FT-002", "FT-003", "FT-005");
+        assertThat(r.body().get("answer").asString()).startsWith("依赖 FT-006 公共框架 的有");
+
+        Response ledger = lookup("交易台账依赖哪些");
+        assertThat(list(ledger.body().get("dependents")))
+                .anySatisfy(d -> {
+                    assertThat(d.get("featureKey").asString()).isEqualTo("FT-006");
+                    assertThat(d.get("relation").asString()).isEqualTo("TARGET_DEPENDS_ON");
+                });
+        assertThat(ledger.body().get("answer").asString()).contains("它自己依赖 FT-006 公共框架");
+    }
+
+    @Test
+    void lookupSaysWhatToTryWhenNothingMatches() throws Exception {
+        Response r = lookup("谁负责 NoSuchThing");
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(list(r.body().get("targets"))).isEmpty();
+        assertThat(r.body().get("answer").isNull()).isTrue();
+        assertThat(list(r.body().get("hints")).getFirst().asString()).contains("NoSuchThing");
+        assertThat(lookup("   ").status()).isEqualTo(400);
+    }
+
+    @Test
+    void changeSuggestsTestsWithReasons() throws Exception {
+        JsonNode change = list(call("GET", "/api/v1/projects/fintrade/changes?limit=50", null).body()).stream()
+                .filter(c -> c.get("title").asString().contains("Release limit on early termination") && c.get("kind").asString().equals("MERGE"))
+                .findFirst().orElseThrow();
+        Response r = call("GET", "/api/v1/changes/" + change.get("eventId").asLong() + "/tests", null);
+        assertThat(r.status()).isEqualTo(200);
+        List<JsonNode> tests = list(r.body().get("tests"));
+        JsonNode first = tests.getFirst();
+        assertThat(first.get("path").asString()).isEqualTo("limit/src/test/java/com/demo/platform/limit/LimitServiceTest.java");
+        assertThat(first.get("score").asInt()).isEqualTo(100);
+        assertThat(list(first.get("reasons"))).extracting(x -> x.get("kind").asString())
+                .contains("CHANGED_IN_THIS_CHANGE", "TESTS_CHANGED_CLASS");
+        JsonNode flow = tests.stream().filter(t -> t.get("name").asString().equals("LimitFlowIT")).findFirst().orElseThrow();
+        assertThat(list(flow.get("reasons"))).extracting(x -> x.get("kind").asString()).contains("SAME_MODULE", "CO_CHANGED");
+        // FT-001 and FT-004 depend on FT-008 and live in trade-core: their tests are suggested too, ranked lower.
+        assertThat(tests).anySatisfy(t -> {
+            assertThat(t.get("repository").asString()).isEqualTo("trade-core");
+            assertThat(list(t.get("reasons"))).extracting(x -> x.get("kind").asString()).containsExactly("DEPENDENT_FEATURE");
+            assertThat(t.get("score").asInt()).isLessThan(first.get("score").asInt());
+        });
+        assertThat(list(r.body().get("commands"))).anySatisfy(c -> assertThat(c.get("command").asString())
+                .startsWith("mvn -pl limit test -Dtest=").contains("LimitServiceTest").contains("LimitFlowIT"));
+        assertThat(call("GET", "/api/v1/changes/999999/tests", null).status()).isEqualTo(404);
+    }
 }

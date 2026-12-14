@@ -1,30 +1,38 @@
-# Local / private deployment: PostgreSQL + Feature Intelligence with the mock demo project.
+# PostgreSQL + Feature Intelligence. Out of the box this starts the mock financial-trading demo with no sign-in.
+# For a real deployment copy .env.example to .env, fill it in and run `docker compose up -d` (see docs/DEPLOY.md).
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: feature_intelligence
-      POSTGRES_USER: fi
-      POSTGRES_PASSWORD: fi
+      POSTGRES_USER: ${FI_DB_USER:-fi}
+      POSTGRES_PASSWORD: ${FI_DB_PASSWORD:-fi}
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fi -d feature_intelligence"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d feature_intelligence"]
       interval: 5s
       retries: 10
 
   app:
     build: .
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
+    # Sign-in, tokens and webhook secrets come from .env (see .env.example); only variables you set are passed on.
+    env_file:
+      - path: .env
+        required: false
     environment:
       FI_DB_URL: jdbc:postgresql://db:5432/feature_intelligence
-      FI_DB_USER: fi
-      FI_DB_PASSWORD: fi
-      SPRING_PROFILES_ACTIVE: demo
+      FI_DB_USER: ${FI_DB_USER:-fi}
+      FI_DB_PASSWORD: ${FI_DB_PASSWORD:-fi}
+      # "demo" generates the mock project and turns ingest auth off. Set it to "" for a real deployment.
+      SPRING_PROFILES_ACTIVE: ${FI_PROFILE-demo}
     ports:
-      - "8080:8080"
+      - "${FI_BIND:-127.0.0.1}:${FI_HTTP_PORT:-8080}:8080"
     volumes:
       - app-data:/app/data
 

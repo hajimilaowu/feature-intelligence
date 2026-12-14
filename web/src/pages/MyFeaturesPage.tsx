@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import type { Feature, FeatureMap } from '../types';
+import type { Feature, FeatureMap, Viewer } from '../types';
 import { FeatureDetailPanel } from '../components/FeatureDetailPanel';
 import { StatusBadge } from '../components/Badges';
 import { AiSessions, HarnessInstallCard } from '../components/AiSessions';
@@ -9,21 +9,23 @@ const STORAGE_KEY = 'fi.me';
 
 interface Props {
   map: FeatureMap;
+  viewer: Viewer;
   onChanged: () => void;
 }
 
-export function MyFeaturesPage({ map, onChanged }: Props) {
-  const [me, setMe] = useState<number | null>(() => {
+export function MyFeaturesPage({ map, viewer, onChanged }: Props) {
+  const [picked, setMe] = useState<number | null>(() => {
     const saved = Number(localStorage.getItem(STORAGE_KEY));
     return map.people.some((p) => p.id === saved) ? saved : null;
   });
+  const me = viewer.signedIn ? viewer.personId : picked;
   const [features, setFeatures] = useState<Feature[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (me == null) return;
-    localStorage.setItem(STORAGE_KEY, String(me));
+    if (!viewer.signedIn) localStorage.setItem(STORAGE_KEY, String(me));
     setFeatures(null);
     api
       .features(map.project.key, me)
@@ -32,10 +34,16 @@ export function MyFeaturesPage({ map, onChanged }: Props) {
         setOpen(list[0]?.key ?? null);
       })
       .catch((e: Error) => setError(e.message));
-  }, [me, map.project.key]);
+  }, [me, map.project.key, viewer.signedIn]);
 
   return (
     <div>
+      {viewer.signedIn ? (
+        <p className="picker">
+          我是：<strong>{viewer.name}</strong>
+          {viewer.email && <span className="muted">（{viewer.email}）</span>}
+        </p>
+      ) : (
       <label className="picker">
         我是：
         <select
@@ -51,11 +59,20 @@ export function MyFeaturesPage({ map, onChanged }: Props) {
           ))}
         </select>
       </label>
-      <p className="muted">第一版还没有登录，先在这里选你自己。我的 Feature 里只显示你负责的 Feature；你在个人分支上的改动不会通知其他人。</p>
+      )}
+      <p className="muted">
+        {viewer.signedIn
+          ? '这里只显示你负责的 Feature；你在个人分支上的改动不会通知其他人。'
+          : '服务没有开启登录，先在这里选你自己。我的 Feature 里只显示你负责的 Feature；你在个人分支上的改动不会通知其他人。'}
+      </p>
       {error && <p className="error">{error}</p>}
 
       {me == null ? (
-        <div className="empty">选好你自己以后，这里会显示你负责的 Feature、它们的分支、影响的模块和依赖关系。</div>
+        <div className="empty">
+          {viewer.signedIn
+            ? `你的登录邮箱 ${viewer.email ?? ''} 还没有出现在这个项目的提交里。用这个邮箱提交代码后，这里会显示你负责的 Feature。`
+            : '选好你自己以后，这里会显示你负责的 Feature、它们的分支、影响的模块和依赖关系。'}
+        </div>
       ) : features == null ? (
         <p className="muted">加载中…</p>
       ) : features.length === 0 ? (

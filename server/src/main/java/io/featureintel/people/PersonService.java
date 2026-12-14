@@ -70,6 +70,16 @@ public class PersonService {
         return ids.size() == 1 ? Optional.of(get(ids.getFirst())) : Optional.empty();
     }
 
+    /** The person who commits with this email in the project, if any (used to link a signed-in user to their work). */
+    public Optional<Person> byEmail(long projectId, String email) {
+        if (email == null || email.isBlank()) {
+            return Optional.empty();
+        }
+        return jdbc.sql("select person_id from person_identity where project_id = ? and email = ?")
+                .params(projectId, normalize(email))
+                .query(Long.class).optional().map(this::get);
+    }
+
     public Person get(long personId) {
         return findAll("where p.id = ?", personId).stream().findFirst()
                 .orElseThrow(() -> new NotFoundException("Person not found: " + personId));

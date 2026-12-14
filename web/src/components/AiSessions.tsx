@@ -5,6 +5,8 @@ import type { AiSession } from '../types';
 const toolLabel: Record<string, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  opencode: 'OpenCode',
+  pi: 'Pi',
 };
 
 function formatTime(iso: string): string {
@@ -74,7 +76,7 @@ export function HarnessInstallCard() {
     <div className="install-card">
       <h4>把 AI 编码工具接进来</h4>
       <p className="muted">
-        在你自己的仓库目录里运行一次。之后每次打开 Claude Code 或 Codex，它都会先知道当前分支对应哪个 Feature、负责人是谁、哪些
+        在你自己的仓库目录里运行一次。之后每次打开 Claude Code、Codex、OpenCode 或 Pi，它都会先知道当前分支对应哪个 Feature、负责人是谁、哪些
         Feature 依赖它。只上传分支和改动的文件路径，不上传提示词和对话内容。
       </p>
       <pre aria-label="Claude Code 安装命令">
@@ -85,7 +87,8 @@ export function HarnessInstallCard() {
         令牌只保存在本仓库的 <code>.git/feature-intelligence.json</code> 里，只有你自己能读，不会被提交。本地演示环境不需要令牌。
       </p>
       <p className="muted">
-        用 Codex 时把 <code>claude-code</code> 换成 <code>codex</code>，然后在 Codex 里运行一次 <code>/hooks</code> 信任这个仓库的配置。
+        用其他工具时把 <code>claude-code</code> 换成 <code>codex</code>、<code>opencode</code> 或 <code>pi</code>。Codex 需要在里面运行一次{' '}
+        <code>/hooks</code> 信任这个仓库的配置；Pi 需要信任这个项目后才会加载插件；OpenCode 重启后生效。
       </p>
     </div>
   );

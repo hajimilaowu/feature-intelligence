@@ -10,10 +10,16 @@ spring:
   threads:
     virtual:
       enabled: true
+  autoconfigure:
+    # People sign in with OIDC or not at all; Spring Boot's generated in-memory user is never used.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
 
 server:
   port: ${FI_PORT:8080}
   shutdown: graceful
+  # Behind a TLS-terminating reverse proxy set FI_FORWARD_HEADERS=framework, so sign-in redirects use the public
+  # https address. Leave it at none when clients reach the server directly (they could otherwise spoof the host).
+  forward-headers-strategy: ${FI_FORWARD_HEADERS:none}
 
 management:
   endpoints:
@@ -23,7 +29,8 @@ management:
 
 fi:
   git:
-    workspace: ${FI_WORKSPACE:${java.io.tmpdir}/feature-intelligence}
+    # Where remote repositories are cloned. FI_WORKSPACE is the older name and still works.
+    workspace: ${FI_GIT_WORKSPACE:${FI_WORKSPACE:${java.io.tmpdir}/feature-intelligence}}
   demo:
     enabled: ${FI_DEMO_ENABLED:false}
     bootstrap-on-start: ${FI_DEMO_BOOTSTRAP:false}
@@ -33,3 +40,12 @@ fi:
     ingest-auth: ${FI_INGEST_AUTH:required}
     # Secret for creating API tokens via /api/v1/admin/tokens. Unset disables token administration.
     admin-token: ${FI_ADMIN_TOKEN:}
+    # Secret of GitHub webhooks; a matching X-Hub-Signature-256 is accepted instead of an API token.
+    github-webhook-secret: ${FI_GITHUB_WEBHOOK_SECRET:}
+    # How people sign in: auto (OIDC when an issuer is set, otherwise off), oidc, or off (demos only).
+    login: ${FI_LOGIN:auto}
+    oidc:
+      issuer-uri: ${FI_OIDC_ISSUER:}
+      client-id: ${FI_OIDC_CLIENT_ID:}
+      client-secret: ${FI_OIDC_CLIENT_SECRET:}
+      email-claim: ${FI_OIDC_EMAIL_CLAIM:email}
