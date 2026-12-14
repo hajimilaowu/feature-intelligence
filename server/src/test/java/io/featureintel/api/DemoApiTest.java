@@ -40,7 +40,11 @@ class DemoApiTest {
         Path demoDir = Files.createTempDirectory("fi-demo-api");
         registry.add("fi.demo.enabled", () -> "true");
         registry.add("fi.demo.directory", demoDir::toString);
+        registry.add("fi.security.admin-token", () -> ADMIN);
     }
+
+    static final String ADMIN = "test-admin-secret";
+    String token;
 
     @Autowired Environment environment;
     final HttpClient http = HttpClient.newHttpClient();
@@ -65,6 +69,19 @@ class DemoApiTest {
     void bootstrap() throws Exception {
         Response r = call("POST", "/api/v1/demo/bootstrap?reset=true", null);
         assertThat(r.status()).isEqualTo(200);
+        Response created = call("POST", "/api/v1/admin/tokens", "{\"name\":\"api test\"}", "X-Admin-Token", ADMIN);
+        assertThat(created.status()).isEqualTo(201);
+        token = created.body().get("token").asString();
+    }
+
+    Response ingest(String path, String body) throws Exception {
+        return call("POST", path, body, "Authorization", "Bearer " + token);
+    }
+
+    long personId(String handle) throws Exception {
+        return list(call("GET", "/api/v1/projects/fintrade/people", null).body()).stream()
+                .filter(p -> p.get("primaryEmail").asString().equals(handle + "@demo.local"))
+                .findFirst().orElseThrow().get("id").asLong();
     }
 
     @Test
@@ -159,7 +176,7 @@ class DemoApiTest {
         String start = """
                 {"tool":"claude-code","event":"SessionStart","sessionId":"api-test-1","userEmail":"zhang.wei@demo.local",
                  "repository":{"root":"%s","branch":"feature/FT-002-cashflow-rounding"}}""".formatted(root);
-        Response r = call("POST", "/api/v1/harness/hooks", start);
+        Response r = ingest("/api/v1/harness/hooks", start);
         assertThat(r.status()).isEqualTo(200);
         assertThat(r.body().get("recognized").asBoolean()).isTrue();
         assertThat(r.body().get("featureKey").asString()).isEqualTo("FT-002");
@@ -169,7 +186,7 @@ class DemoApiTest {
                 {"tool":"claude-code","event":"PostToolUse","sessionId":"api-test-1","toolName":"Edit",
                  "files":["cashflow/src/main/java/Cashflow.java"],
                  "repository":{"root":"%s","branch":"feature/FT-002-cashflow-rounding"}}""".formatted(root);
-        assertThat(call("POST", "/api/v1/harness/hooks", edit).status()).isEqualTo(200);
+        assertThat(ingest("/api/v1/harness/hooks", edit).status()).isEqualTo(200);
 
         Response sessions = call("GET", "/api/v1/projects/fintrade/harness/sessions?feature=FT-002", null);
         assertThat(sessions.status()).isEqualTo(200);
@@ -178,7 +195,7 @@ class DemoApiTest {
         assertThat(session.get("fileEdits").asInt()).isEqualTo(1);
         assertThat(session.get("personName").asString()).isNotBlank();
 
-        Response bad = call("POST", "/api/v1/harness/hooks", "{\"tool\":\"x\",\"event\":\"Nope\",\"sessionId\":\"1\",\"repository\":{\"root\":\"/x\"}}");
+        Response bad = ingest("/api/v1/harness/hooks", "{\"tool\":\"x\",\"event\":\"Nope\",\"sessionId\":\"1\",\"repository\":{\"root\":\"/x\"}}");
         assertThat(bad.status()).isEqualTo(400);
     }
 
@@ -189,5 +206,100 @@ class DemoApiTest {
                 HttpResponse.BodyHandlers.ofString());
         assertThat(res.statusCode()).isEqualTo(200);
         assertThat(res.body()).startsWith("#!/usr/bin/env python3").contains("def run_hook");
+    }
+
+    @Test
+    void ingestEndpointsNeedAValidToken() throws Exception {
+        String body = "{\"tool\":\"claude-code\",\"event\":\"SessionStart\",\"sessionId\":\"t\",\"repository\":{\"root\":\"/x\"}}";
+        assertThat(call("POST", "/api/v1/harness/hooks", body).status()).isEqualTo(401);
+        assertThat(call("POST", "/api/v1/harness/context", body, "X-FI-Token", "fi_wrong").status()).isEqualTo(401);
+        assertThat(call("POST", "/api/v1/webhooks/ci", "{}").status()).isEqualTo(401);
+
+        assertThat(call("GET", "/api/v1/admin/tokens", null).status()).isEqualTo(403);
+        assertThat(call("GET", "/api/v1/admin/tokens", null, "X-Admin-Token", "wrong").status()).isEqualTo(403);
+        Response created = call("POST", "/api/v1/admin/tokens", "{\"name\":\"short lived\"}", "X-Admin-Token", ADMIN);
+        String temporary = created.body().get("token").asString();
+        assertThat(call("POST", "/api/v1/harness/context", body, "X-FI-Token", temporary).status()).isEqualTo(200);
+        Response listed = call("GET", "/api/v1/admin/tokens", null, "X-Admin-Token", ADMIN);
+        assertThat(listed.body().toString()).doesNotContain(temporary);
+
+        long id = created.body().get("info").get("id").asLong();
+        assertThat(call("DELETE", "/api/v1/admin/tokens/" + id, null, "X-Admin-Token", ADMIN).status()).isEqualTo(200);
+        assertThat(call("POST", "/api/v1/harness/context", body, "X-FI-Token", temporary).status()).isEqualTo(401);
+        // Reading the project stays open; only machine ingest endpoints need a token.
+        assertThat(call("GET", "/api/v1/projects/fintrade/changes", null).status()).isEqualTo(200);
+    }
+
+    @Test
+    void demoShowsMergeFailingChangeAndItsRevert() throws Exception {
+        List<JsonNode> changes = list(call("GET", "/api/v1/projects/fintrade/changes", null).body());
+        assertThat(changes).extracting(c -> c.get("kind").asString() + "/" + c.get("status").asString())
+                .containsExactly("REVERT/ACTIVE", "MERGE/REVERTED", "MERGE/ACTIVE");
+        JsonNode merge = changes.get(2);
+        assertThat(merge.get("featureKey").asString()).isEqualTo("FT-005");
+        assertThat(merge.get("ci").get("state").asString()).isEqualTo("SUCCESS");
+        assertThat(changes.get(1).get("ci").get("state").asString()).isEqualTo("FAILURE");
+        assertThat(changes).allSatisfy(c -> assertThat(c.get("repository").asString()).isEqualTo("platform"));
+
+        long zhao = personId("zhao.lei");
+        List<JsonNode> mine = list(call("GET", "/api/v1/projects/fintrade/notifications?recipient=" + zhao, null).body());
+        assertThat(mine).extracting(n -> n.get("status").asString())
+                .contains("PENDING", "RESOLVED", "IN_PROGRESS");
+        JsonNode reverted = mine.stream().filter(n -> n.get("change").get("kind").asString().equals("REVERT")).findFirst().orElseThrow();
+        assertThat(reverted.get("reasons").get(0).get("kind").asString()).isEqualTo("HANDLED_CHANGE_REVERTED");
+
+        // Open notifications about the reverted change were closed by the system.
+        long zhang = personId("zhang.wei");
+        JsonNode closed = list(call("GET", "/api/v1/projects/fintrade/notifications?recipient=" + zhang + "&status=resolved", null).body())
+                .getFirst();
+        assertThat(closed.get("note").asString()).contains("已被回滚");
+        List<JsonNode> history = list(call("GET", "/api/v1/notifications/" + closed.get("id").asLong() + "/history", null).body());
+        assertThat(history.getLast().get("actor").asString()).isEqualTo("SYSTEM");
+    }
+
+    @Test
+    void notificationCanBeIgnoredWithAReasonAndReopened() throws Exception {
+        long zhang = personId("zhang.wei");
+        JsonNode pending = list(call("GET", "/api/v1/projects/fintrade/notifications?recipient=" + zhang + "&status=PENDING", null).body())
+                .getFirst();
+        String path = "/api/v1/notifications/" + pending.get("id").asLong();
+        long version = pending.get("version").asLong();
+
+        assertThat(call("PATCH", path, "{\"status\":\"IGNORED\"}").status()).isEqualTo(400);
+        Response ignored = call("PATCH", path, "{\"status\":\"IGNORED\",\"note\":\"互换不使用新的 DSL\",\"actorPersonId\":" + zhang + "}",
+                "If-Match", String.valueOf(version));
+        assertThat(ignored.status()).isEqualTo(200);
+        assertThat(ignored.body().get("status").asString()).isEqualTo("IGNORED");
+        assertThat(call("PATCH", path, "{\"status\":\"PENDING\"}", "If-Match", String.valueOf(version)).status()).isEqualTo(409);
+        assertThat(call("PATCH", path, "{\"status\":\"BOGUS\"}").status()).isEqualTo(400);
+        Response reopened = call("PATCH", path, "{\"status\":\"PENDING\"}");
+        assertThat(reopened.body().get("status").asString()).isEqualTo("PENDING");
+    }
+
+    @Test
+    void webhooksRecordCiAndTriggerScans() throws Exception {
+        JsonNode platform = list(call("GET", "/api/v1/projects/fintrade/repositories", null).body()).stream()
+                .filter(r -> r.get("name").asString().equals("platform")).findFirst().orElseThrow();
+        String revertSha = list(call("GET", "/api/v1/projects/fintrade/changes", null).body()).getFirst().get("sha").asString();
+
+        // GitHub commit status payload, matched by the repository's clone location.
+        String status = """
+                {"sha":"%s","state":"pending","context":"security-scan","target_url":"https://ci.example/7",
+                 "repository":{"clone_url":"%s"}}""".formatted(revertSha, platform.get("location").asString());
+        Response ci = ingest("/api/v1/webhooks/ci", status);
+        assertThat(ci.status()).isEqualTo(200);
+        assertThat(ci.body().get("state").asString()).isEqualTo("PENDING");
+        JsonNode revert = list(call("GET", "/api/v1/projects/fintrade/changes", null).body()).getFirst();
+        assertThat(revert.get("ci").get("state").asString()).isEqualTo("PENDING");
+
+        Response unknown = ingest("/api/v1/webhooks/ci", "{\"repository\":\"nope\",\"sha\":\"abcdef1\",\"state\":\"success\"}");
+        assertThat(unknown.status()).isEqualTo(404);
+
+        String location = platform.get("location").asString();
+        Response push = ingest("/api/v1/webhooks/git",
+                "{\"ref\":\"refs/heads/develop\",\"repository\":{\"git_http_url\":\"%s\"}}".formatted(location));
+        assertThat(push.status()).isEqualTo(200);
+        assertThat(list(push.body().get("scanned"))).singleElement()
+                .satisfies(s -> assertThat(s.get("repositoryName").asString()).isEqualTo("platform"));
     }
 }

@@ -76,6 +76,26 @@ public final class TestRepo implements AutoCloseable {
         return this;
     }
 
+    /** The commit a branch points at. */
+    public String head(String branch) throws Exception {
+        return git.getRepository().resolve(branch).getName();
+    }
+
+    /** Reverts a commit on the current branch with git's standard "This reverts commit" message. */
+    public TestRepo revert(String author, String sha) throws Exception {
+        var reverted = git.revert().include(git.getRepository().resolve(sha)).call();
+        clock = clock.plusSeconds(3600);
+        PersonIdent who = new PersonIdent(author, author + "@test.local", clock, ZoneOffset.UTC);
+        git.commit().setAmend(true).setAuthor(who).setCommitter(who).setMessage(reverted.getFullMessage()).setSign(false).call();
+        return this;
+    }
+
+    /** Applies a commit from another branch onto the current branch. */
+    public TestRepo cherryPick(String sha) throws Exception {
+        git.cherryPick().include(git.getRepository().resolve(sha)).call();
+        return this;
+    }
+
     @Override
     public void close() {
         git.close();

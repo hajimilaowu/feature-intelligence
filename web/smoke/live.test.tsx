@@ -36,8 +36,25 @@ describe('live smoke test against the demo project', () => {
       expect(within(sessions).getAllByText(/Claude Code|Codex/).length).toBeGreaterThan(0);
     }
 
+    // Notification center, still as zhang.wei: the rule engine merge waits for him; the reverted limit change was
+    // closed by the system. Claim it and put it back so the smoke test can run again.
     await userEvent.click(screen.getByRole('tab', { name: '变更通知中心' }));
-    expect(await screen.findByText('还没有变更通知。')).toBeInTheDocument();
-    expect(await screen.findByText('trade-core')).toBeInTheDocument();
+    const pending = await screen.findByRole('list', { name: '变更通知' }, { timeout: 10000 });
+    const merge = within(pending).getByRole('listitem', { name: /FT-005-rule-engine-dsl/ });
+    expect(within(merge).getByText('你的 Feature 依赖它')).toBeInTheDocument();
+    expect(within(merge).getByText('CI 通过')).toBeInTheDocument();
+    await userEvent.click(within(merge).getByRole('button', { name: '开始处理' }));
+    await userEvent.click(await screen.findByRole('tab', { name: /^处理中 [1-9]/ }));
+    const claimed = within(await screen.findByRole('list', { name: '变更通知' })).getByRole('listitem', {
+      name: /FT-005-rule-engine-dsl/,
+    });
+    await userEvent.click(within(claimed).getByRole('button', { name: '放回待处理' }));
+    await userEvent.click(await screen.findByRole('tab', { name: /^已解决 / }));
+    expect(await screen.findByText(/原变更已被回滚/)).toBeInTheDocument();
+
+    const changes = screen.getByRole('region', { name: '最近合入集成分支的变更' });
+    expect(await within(changes).findByText('合入（已回滚）')).toBeInTheDocument();
+    expect(within(changes).getByText('CI 失败')).toBeInTheDocument();
+    expect(within(changes).getAllByText('trade-core').length).toBeGreaterThan(0);
   });
 });

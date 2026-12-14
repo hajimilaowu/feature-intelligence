@@ -1,4 +1,6 @@
 fi:
+  security:
+    ingest-auth: ${FI_INGEST_AUTH:off}
   demo:
     enabled: true
     bootstrap-on-start: true

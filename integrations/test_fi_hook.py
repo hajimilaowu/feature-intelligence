@@ -26,12 +26,20 @@ class FakeServer:
 
     def __init__(self):
         self.requests = []
+        self.headers = []
+        self.required_token = None
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 outer.requests.append((self.path, body))
+                outer.headers.append(dict(self.headers))
+                if outer.required_token and self.headers.get("Authorization") != f"Bearer {outer.required_token}":
+                    self.send_response(401)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 answer = {"recognized": True, "featureKey": "FT-002",
                           "context": "# Feature FT-002" if body.get("event") in ("SessionStart", "Preview") else None}
                 data = json.dumps(answer).encode()
@@ -73,6 +81,7 @@ class FiHookTest(unittest.TestCase):
         self.env = {**os.environ, "FI_HOME": str(self.home)}
         self.env.pop("FI_URL", None)
         self.env.pop("FI_PROJECT", None)
+        self.env.pop("FI_TOKEN", None)
 
     def tearDown(self):
         self.server.close()
@@ -187,6 +196,26 @@ class FiHookTest(unittest.TestCase):
 
         r = self.run_script("hook", "claude-code", stdin="not json")
         self.assertEqual(r.returncode, 0)
+
+    def test_token_is_stored_privately_and_sent_as_bearer(self):
+        self.server.required_token = "fi_secret"
+        r = self.run_script("install", "--tool", "claude-code", "--url", self.server.url)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("needs an API token", r.stdout)
+
+        self.env["FI_TOKEN"] = "fi_secret"
+        self.install("claude-code")
+        self.env.pop("FI_TOKEN")
+        config_file = self.repo / ".git" / "feature-intelligence.json"
+        self.assertEqual(json.loads(config_file.read_text())["token"], "fi_secret")
+        if os.name == "posix":
+            self.assertEqual(config_file.stat().st_mode & 0o777, 0o600)
+
+        self.server.headers.clear()
+        r = self.hook("claude-code", {"session_id": "abc", "hook_event_name": "SessionStart", "cwd": str(self.repo)})
+        self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"], "# Feature FT-002")
+        self.assertEqual(self.server.headers[-1]["Authorization"], "Bearer fi_secret")
+        self.assertNotIn("fi_secret", r.stdout + r.stderr)
 
     def test_context_command_prints_preview(self):
         self.install("claude-code")

@@ -79,8 +79,11 @@ export function HarnessInstallCard() {
       </p>
       <pre aria-label="Claude Code 安装命令">
         {download}
-        {'\n'}python3 /tmp/fi-hook.py install --tool claude-code --url {origin}
+        {'\n'}FI_TOKEN=&lt;管理员给你的令牌&gt; python3 /tmp/fi-hook.py install --tool claude-code --url {origin}
       </pre>
+      <p className="muted">
+        令牌只保存在本仓库的 <code>.git/feature-intelligence.json</code> 里，只有你自己能读，不会被提交。本地演示环境不需要令牌。
+      </p>
       <p className="muted">
         用 Codex 时把 <code>claude-code</code> 换成 <code>codex</code>，然后在 Codex 里运行一次 <code>/hooks</code> 信任这个仓库的配置。
       </p>

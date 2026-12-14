@@ -1,4 +1,4 @@
-import type { BranchKind, Confirmation, FeatureStatus, Source } from './types';
+import type { BranchKind, CiState, Confirmation, FeatureStatus, NotificationStatus, Source } from './types';
 
 export const statusLabel: Record<FeatureStatus, string> = {
   DRAFT: '草稿',
@@ -69,4 +69,40 @@ export function evidenceLines(evidence: Record<string, unknown>): string[] {
     );
   }
   return lines;
+}
+
+export const notificationStatusLabel: Record<NotificationStatus, string> = {
+  PENDING: '待处理',
+  IN_PROGRESS: '处理中',
+  RESOLVED: '已解决',
+  IGNORED: '已忽略',
+};
+
+export const ciLabel: Record<CiState, string> = {
+  SUCCESS: 'CI 通过',
+  FAILURE: 'CI 失败',
+  PENDING: 'CI 运行中',
+  UNKNOWN: '无 CI 结果',
+};
+
+export const reasonLabel: Record<string, string> = {
+  OWNS_CHANGED_FEATURE: '你负责这个 Feature',
+  DEPENDS_ON_CHANGED_FEATURE: '你的 Feature 依赖它',
+  SHARES_MODULE: '你的 Feature 用到同一模块',
+  MODULE_MAINTAINER: '你维护这个模块',
+  BRANCH_OVERLAP: '你的分支改了同一模块',
+  HANDLED_CHANGE_REVERTED: '你处理过的变更被回滚',
+};
+
+export function changeKindLabel(kind: string, status: string): string {
+  if (kind === 'REVERT') return '回滚';
+  if (kind === 'DUPLICATE') return '重复合入';
+  return status === 'REVERTED' ? '合入（已回滚）' : '合入';
+}
+
+/** "2026-12-14 09:30" in the viewer's time zone. */
+export function shortTime(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

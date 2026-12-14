@@ -72,6 +72,26 @@ class GitScannerTest {
     }
 
     @Test
+    void integrationCommitsAreOldestFirstCappedAtTheNewestAndEmptyWhenTheOldHeadIsGone() {
+        Path repo = repos.get("treasury");
+        String head = scan("treasury", Set.of()).branches().stream()
+                .filter(b -> b.name().equals("develop")).findFirst().orElseThrow().headSha();
+        GitScanner scanner = new GitScanner();
+        String root = scan("treasury", Set.of()).newCommits().getFirst().sha();
+
+        List<GitScanner.IntegrationCommit> all = scanner.integrationCommits(repo, root, head, 1000);
+        assertThat(all).isNotEmpty();
+        assertThat(all.getLast().sha()).isEqualTo(head);
+
+        List<GitScanner.IntegrationCommit> capped = scanner.integrationCommits(repo, root, head, 2);
+        assertThat(capped).extracting(GitScanner.IntegrationCommit::sha)
+                .containsExactlyElementsOf(all.subList(all.size() - 2, all.size()).stream().map(GitScanner.IntegrationCommit::sha).toList());
+
+        // A previous head that no longer exists (history rewritten and collected) starts a new baseline.
+        assertThat(scanner.integrationCommits(repo, "0123456789abcdef0123456789abcdef01234567", head, 10)).isEmpty();
+    }
+
+    @Test
     void reviewerTrailerParsing() {
         assertThat(GitScanner.reviewers("Fix x\n\nReviewed-by: Sun Hao <Sun.Hao@demo.local>\nReviewed-by: A <a@x.io>"))
                 .containsExactly("sun.hao@demo.local", "a@x.io");

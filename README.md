@@ -5,7 +5,7 @@ ownership and cross-feature impact up to date automatically, so developers can f
 
 以 Feature 为中心的轻量 AI 研发协作工作台：自动维护项目功能地图、负责人和上下游影响，让开发者上班更省心。
 
-**Status:** phase 2 (AI harness integration for Claude Code and Codex) on top of phase 1 (Git integration, feature management, project feature map) — see [docs/PHASE-1.md](docs/PHASE-1.md) and [docs/PHASE-2.md](docs/PHASE-2.md).
+**Status:** phase 3 (change-impact analysis and notifications for merges into integration branches, CI status, Git/CI webhooks, API tokens for hooks and webhooks) on top of phase 2 (AI harness integration for Claude Code and Codex) and phase 1 (Git integration, feature management, project feature map) — see [docs/PHASE-1.md](docs/PHASE-1.md), [docs/PHASE-2.md](docs/PHASE-2.md) and [docs/PHASE-3.md](docs/PHASE-3.md).
 
 ## Quick start
 
@@ -33,7 +33,8 @@ All demo data is generated: fictional people, repositories and features. No real
 Live UI smoke test against a running server: `cd web && FI_SMOKE_URL=http://localhost:8080 npm run smoke`.
 
 Configuration (environment variables): `FI_DB_URL`, `FI_DB_USER`, `FI_DB_PASSWORD`, `FI_PORT`,
-`FI_GIT_WORKSPACE`, `FI_DEMO_ENABLED`, `FI_DEMO_BOOTSTRAP`.
+`FI_GIT_WORKSPACE`, `FI_DEMO_ENABLED`, `FI_DEMO_BOOTSTRAP`, `FI_ADMIN_TOKEN` (enables `/api/v1/admin/tokens`),
+`FI_INGEST_AUTH` (`required` by default; the `demo` profile turns it `off`).
 
 ## Connect an AI coding tool
 
@@ -41,8 +42,12 @@ Run once inside your own clone (Python 3 only, no packages):
 
 ```bash
 curl -fsS http://localhost:8080/api/v1/harness/fi-hook.py -o /tmp/fi-hook.py
-python3 /tmp/fi-hook.py install --tool claude-code --url http://localhost:8080   # or --tool codex
+FI_TOKEN=<token from your admin> python3 /tmp/fi-hook.py install --tool claude-code --url http://localhost:8080   # or --tool codex
 ```
+
+An admin creates tokens with `curl -X POST -H "X-Admin-Token: $FI_ADMIN_TOKEN" -H 'Content-Type: application/json'
+-d '{"name":"zhang.wei laptop"}' http://localhost:8080/api/v1/admin/tokens`. The token is shown once; the server keeps only
+its SHA-256 hash, and the hook stores it in a config file readable only by you.
 
 New sessions then start with the branch's feature, owners and dependents. Only branch metadata and edited file paths are sent;
 prompts, replies and transcripts never leave the machine. Details: [docs/PHASE-2.md](docs/PHASE-2.md).
@@ -60,8 +65,14 @@ prompts, replies and transcripts never leave the machine. Details: [docs/PHASE-2
 | `/api/v1/projects/{key}/features[/{featureKey}]` | Feature CRUD, links, dependencies, baselines |
 | `POST /api/v1/ownership/{id}/confirm` · `/reject` | Confirm or reject an inferred owner |
 | `POST /api/v1/projects/{key}/scan` | Rescan all repositories of a project |
+| `GET /api/v1/projects/{key}/changes?limit=` | Recent changes merged into integration branches, with CI and revert state |
+| `GET /api/v1/projects/{key}/notifications?recipient=&status=` | Change notifications with reasons |
+| `PATCH /api/v1/notifications/{id}` (`If-Match: <version>`) | Move a notification (ignoring needs a reason) |
+| `GET /api/v1/notifications/{id}/history` | Every status change of a notification |
+| `POST /api/v1/webhooks/git` · `/webhooks/ci` | GitHub / GitLab / generic push and CI events (token required) |
+| `POST·GET·DELETE /api/v1/admin/tokens` | Manage API tokens (`X-Admin-Token`) |
 
 ## Docs
 
 [PRD](docs/PRD.md) · [Architecture](docs/ARCHITECTURE.md) · [Research](docs/RESEARCH.md) ·
-[Risks & MVP](docs/RISKS-AND-MVP.md) · [ADRs](docs/adr) · [Phase 1](docs/PHASE-1.md) · [Phase 2](docs/PHASE-2.md)
+[Risks & MVP](docs/RISKS-AND-MVP.md) · [ADRs](docs/adr) · [Phase 1](docs/PHASE-1.md) · [Phase 2](docs/PHASE-2.md) · [Phase 3](docs/PHASE-3.md)

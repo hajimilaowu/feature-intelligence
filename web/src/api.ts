@@ -1,4 +1,15 @@
-import type { AiSession, CodeRepository, Feature, FeatureDetail, FeatureMap, Project } from './types';
+import type {
+  AiSession,
+  ChangeNotification,
+  ChangeView,
+  CodeRepository,
+  Feature,
+  FeatureDetail,
+  FeatureMap,
+  NotificationStatus,
+  NotificationTransition,
+  Project,
+} from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -46,5 +57,24 @@ export const api = {
     const qs = q.toString();
     return request<AiSession[]>(`/api/v1/projects/${p(project)}/harness/sessions${qs ? `?${qs}` : ''}`);
   },
+  changes: (project: string, limit = 30) => request<ChangeView[]>(`/api/v1/projects/${p(project)}/changes?limit=${limit}`),
+  notifications: (project: string, filter: { recipient?: number; status?: NotificationStatus }) => {
+    const q = new URLSearchParams();
+    if (filter.recipient) q.set('recipient', String(filter.recipient));
+    if (filter.status) q.set('status', filter.status);
+    const qs = q.toString();
+    return request<ChangeNotification[]>(`/api/v1/projects/${p(project)}/notifications${qs ? `?${qs}` : ''}`);
+  },
+  moveNotification: (
+    id: number,
+    version: number,
+    change: { status: NotificationStatus; note?: string; actorPersonId?: number | null },
+  ) =>
+    request<ChangeNotification>(`/api/v1/notifications/${id}`, {
+      method: 'PATCH',
+      headers: { 'If-Match': String(version) },
+      body: JSON.stringify(change),
+    }),
+  notificationHistory: (id: number) => request<NotificationTransition[]>(`/api/v1/notifications/${id}/history`),
   bootstrapDemo: () => request<unknown>('/api/v1/demo/bootstrap', { method: 'POST' }),
 };

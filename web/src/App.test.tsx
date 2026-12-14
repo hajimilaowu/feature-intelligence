@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import type { AiSession, FeatureDetail, FeatureMap } from './types';
+import type { AiSession, ChangeNotification, ChangeView, FeatureDetail, FeatureMap } from './types';
 
 const zhang = { id: 1, name: '张伟', email: 'zhang.wei@demo.local' };
 const zhao = { id: 7, name: '赵磊', email: 'zhao.lei@demo.local' };
@@ -132,14 +132,65 @@ const session: AiSession = {
   modules: ['limit'],
 };
 
+const change: ChangeView = {
+  eventId: 40,
+  kind: 'MERGE',
+  status: 'ACTIVE',
+  repository: 'platform',
+  branch: 'develop',
+  sha: 'a034cab9d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6',
+  title: "Merge branch 'feature/FT-005-rule-engine-dsl' into develop",
+  sourceBranch: 'feature/FT-005-rule-engine-dsl',
+  author: { id: 6, name: '杨敏', email: 'yang.min@demo.local' },
+  committedAt: '2026-12-13T08:00:00Z',
+  featureKey: 'FT-005',
+  featureName: '规则引擎',
+  modules: ['rule-engine'],
+  files: 1,
+  linesAdded: 12,
+  linesDeleted: 0,
+  ci: { state: 'FAILURE', checks: [{ name: 'build', state: 'FAILURE', url: null, updatedAt: '2026-12-13T08:10:00Z' }] },
+  duplicateOfEventId: null,
+  revertsEventId: null,
+  notifications: { PENDING: 1 },
+};
+
+const notification: ChangeNotification = {
+  id: 7,
+  status: 'PENDING',
+  note: null,
+  recipient: { id: 1, name: '张伟', email: 'zhang.wei@demo.local' },
+  reasons: [
+    {
+      kind: 'DEPENDS_ON_CHANGED_FEATURE',
+      featureKey: 'FT-001',
+      featureName: '互换交易',
+      modules: ['rule-engine'],
+      files: ['rule-engine/src/main/java/RuleEngine.java'],
+      branch: null,
+      confirmation: 'CONFIRMED',
+      detail: 'FT-001 互换交易 依赖 FT-005 规则引擎',
+    },
+  ],
+  change,
+  createdAt: '2026-12-13T08:01:00Z',
+  updatedAt: '2026-12-13T08:01:00Z',
+  version: 3,
+};
+
 type Handler = (url: string, init?: RequestInit) => unknown;
 
 function mockFetch(handler: Handler) {
-  const calls: { url: string; method: string }[] = [];
+  const calls: { url: string; method: string; headers?: Record<string, string>; body?: string }[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push({ url, method: init?.method ?? 'GET' });
+      calls.push({
+        url,
+        method: init?.method ?? 'GET',
+        headers: init?.headers as Record<string, string> | undefined,
+        body: typeof init?.body === 'string' ? init.body : undefined,
+      });
       const body = handler(url, init);
       if (body === undefined) return new Response('{"detail":"not found"}', { status: 404 });
       return new Response(JSON.stringify(body), { status: 200 });
@@ -148,7 +199,7 @@ function mockFetch(handler: Handler) {
   return calls;
 }
 
-function defaultHandler(url: string): unknown {
+function defaultHandler(url: string, init?: RequestInit): unknown {
   if (url === '/api/v1/projects') return [{ id: 1, key: 'fintrade', name: '金融交易系统（演示）', description: null }];
   if (url === '/api/v1/projects/fintrade/map') return map;
   if (url === '/api/v1/projects/fintrade/features/FT-001') return detail;
@@ -158,6 +209,13 @@ function defaultHandler(url: string): unknown {
   if (url === '/api/v1/projects/fintrade/harness/sessions?feature=FT-001') return [session];
   if (url === '/api/v1/projects/fintrade/harness/sessions?person=1') return [];
   if (url.startsWith('/api/v1/ownership/')) return {};
+  if (url === '/api/v1/projects/fintrade/notifications?recipient=1') return [notification];
+  if (url === '/api/v1/projects/fintrade/notifications') return [notification];
+  if (url.startsWith('/api/v1/projects/fintrade/changes')) return [change];
+  if (url === '/api/v1/notifications/7' && init?.method === 'PATCH') {
+    const body = JSON.parse(String(init.body));
+    return { ...notification, status: body.status, note: body.note ?? null, version: 4 };
+  }
   return undefined;
 }
 
@@ -234,11 +292,37 @@ describe('App', () => {
     expect(within(mine).getByLabelText('Claude Code 安装命令').textContent).toContain('install --tool claude-code --url http://localhost');
   });
 
-  it('explains when notifications will arrive and shows integration branches', async () => {
+  it('lists my pending change notifications with the reasons and CI state', async () => {
     mockFetch(defaultHandler);
+    localStorage.setItem('fi.me', '1');
     render(<App />);
     await userEvent.click(await screen.findByRole('tab', { name: '变更通知中心' }));
-    expect(await screen.findByText('还没有变更通知。')).toBeInTheDocument();
-    expect(await screen.findByText(/develop/)).toBeInTheDocument();
+    const list = await screen.findByRole('list', { name: '变更通知' });
+    const card = within(list).getByRole('listitem', { name: /通知 Merge branch/ });
+    expect(within(card).getByText('你的 Feature 依赖它')).toBeInTheDocument();
+    expect(within(card).getByText('CI 失败')).toBeInTheDocument();
+    expect(within(card).getByText('FT-001 互换交易 依赖 FT-005 规则引擎')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '待处理 1' })).toBeInTheDocument();
+    const changes = screen.getByRole('region', { name: '最近合入集成分支的变更' });
+    expect(within(changes).getAllByText(/develop/).length).toBeGreaterThan(0);
+    expect(within(changes).getByText('1 人，1 条未处理')).toBeInTheDocument();
+  });
+
+  it('needs a reason to ignore a notification and sends the version it was based on', async () => {
+    const calls = mockFetch(defaultHandler);
+    localStorage.setItem('fi.me', '1');
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: '变更通知中心' }));
+    await screen.findByRole('list', { name: '变更通知' });
+    await userEvent.click(screen.getByRole('button', { name: '忽略' }));
+    const confirm = screen.getByRole('button', { name: '确认忽略' });
+    expect(confirm).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox'), '互换不使用新的 DSL');
+    await userEvent.click(confirm);
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/v1/notifications/7' && c.method === 'PATCH')).toBe(true));
+    const patch = calls.find((c) => c.method === 'PATCH')!;
+    expect(patch.headers?.['If-Match']).toBe('3');
+    expect(JSON.parse(patch.body ?? '{}')).toEqual({ status: 'IGNORED', note: '互换不使用新的 DSL', actorPersonId: 1 });
+    expect(await screen.findByRole('tab', { name: '已忽略 1' })).toBeInTheDocument();
   });
 });

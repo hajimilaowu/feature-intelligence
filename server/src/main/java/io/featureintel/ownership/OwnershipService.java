@@ -38,6 +38,7 @@ public class OwnershipService {
     }
 
     @EventListener
+    @org.springframework.core.annotation.Order(20)
     void on(RepositoryScanned event) {
         recompute(event.repositoryId());
     }
