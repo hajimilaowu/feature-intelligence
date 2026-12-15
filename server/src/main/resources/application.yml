@@ -41,6 +41,9 @@ fi:
   git:
     # Where remote repositories are cloned. FI_WORKSPACE is the older name and still works.
     workspace: ${FI_GIT_WORKSPACE:${FI_WORKSPACE:${java.io.tmpdir}/feature-intelligence}}
+    # How often every repository is rescanned (e.g. 10m, 1h). Repositories a webhook scanned within
+    # the last interval are skipped. 0 turns scheduled scanning off and leaves only webhooks and manual scans.
+    scan-interval: ${FI_SCAN_INTERVAL:10m}
   demo:
     enabled: ${FI_DEMO_ENABLED:false}
     bootstrap-on-start: ${FI_DEMO_BOOTSTRAP:false}
