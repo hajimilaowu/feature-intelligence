@@ -74,14 +74,15 @@ export function HarnessInstallCard() {
   const download = `curl -fsS ${origin}/api/v1/harness/fi-hook.py -o /tmp/fi-hook.py`;
   return (
     <div className="install-card">
-      <h4>把 AI 编码工具接进来</h4>
+      <h4>在 AI 编码工具里直接查负责人</h4>
       <p className="muted">
-        在你自己的仓库目录里运行一次。之后每次打开 Claude Code、Codex、OpenCode 或 Pi，它都会先知道当前分支对应哪个 Feature、负责人是谁、哪些
-        Feature 依赖它。只上传分支和改动的文件路径，不上传提示词和对话内容。
+        在你自己的仓库目录里运行一次。之后在 Claude Code、Codex、OpenCode 里输入 <code>/who 岗位管理</code>，或者直接问"这个报错是谁负责的"，AI
+        会调用 find_owner 工具告诉你该找谁；终端里也可以用 <code>python3 ~/.feature-intelligence/fi-hook.py who 岗位管理</code>。新开的会话还会先知道当前分支对应哪个
+        Feature。只上传分支和改动的文件路径，不上传提示词和对话内容。
       </p>
       <pre aria-label="Claude Code 安装命令">
         {download}
-        {'\n'}FI_TOKEN=&lt;管理员给你的令牌&gt; python3 /tmp/fi-hook.py install --tool claude-code --url {origin}
+        {'\n'}FI_TOKEN=&lt;管理员给你的令牌&gt; python3 /tmp/fi-hook.py install --tool claude-code --url {origin} --chat &lt;你的工作软件账号&gt;
       </pre>
       <p className="muted">
         令牌只保存在本仓库的 <code>.git/feature-intelligence.json</code> 里，只有你自己能读，不会被提交。本地演示环境不需要令牌。

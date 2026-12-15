@@ -15,10 +15,74 @@ import java.util.*;
 @Service
 public class PersonService {
 
-    private final JdbcClient jdbc;
+    static final int MAX_CHAT_HANDLE = 200;
 
-    PersonService(JdbcClient jdbc) {
+    private final JdbcClient jdbc;
+    private final ContactProperties contactProperties;
+
+    PersonService(JdbcClient jdbc, ContactProperties contactProperties) {
         this.jdbc = jdbc;
+        this.contactProperties = contactProperties;
+    }
+
+    /** What the team calls its work chat. */
+    public String chatName() {
+        return contactProperties.chatName();
+    }
+
+    /** How to reach the person directly: email, work-chat handle and, when configured, a link that opens a chat. */
+    public Contact contact(Person person) {
+        return Contact.of(person, contactProperties);
+    }
+
+    /**
+     * Sets the work-chat handle of everyone who commits with {@code email}, in every project: a person sets it once,
+     * from the AI tool plugin, and every project's lookups show it. Returns how many people were updated.
+     */
+    @Transactional
+    public int setChatHandleByEmail(String email, String chatHandle) {
+        String handle = cleanHandle(chatHandle);
+        if (handle == null || email == null || email.isBlank()) {
+            return 0;
+        }
+        return jdbc.sql("""
+                        update person set chat_handle = ?, updated_at = now()
+                        where id in (select person_id from person_identity where email = ?)
+                          and chat_handle is distinct from ?""")
+                .params(handle, normalize(email), handle).update();
+    }
+
+    /** Sets or clears one person's work-chat handle (from the web page). */
+    @Transactional
+    public Person setChatHandle(long personId, String chatHandle) {
+        Person p = get(personId);
+        String handle = cleanHandle(chatHandle);
+        List<String> emails = p.emails().isEmpty() ? List.of(p.primaryEmail()) : p.emails();
+        jdbc.sql("""
+                        update person set chat_handle = ?, updated_at = now()
+                        where id = ? or id in (select person_id from person_identity where email in (:emails))""".replace(":emails",
+                        String.join(",", Collections.nCopies(emails.size(), "?"))))
+                .params(concat(handle, personId, emails)).update();
+        return get(personId);
+    }
+
+    private static Object[] concat(String handle, long personId, List<String> emails) {
+        List<Object> params = new ArrayList<>();
+        params.add(handle);
+        params.add(personId);
+        params.addAll(emails);
+        return params.toArray();
+    }
+
+    private static String cleanHandle(String chatHandle) {
+        if (chatHandle == null || chatHandle.isBlank()) {
+            return null;
+        }
+        String h = chatHandle.strip();
+        if (h.length() > MAX_CHAT_HANDLE || h.chars().anyMatch(Character::isISOControl)) {
+            throw new io.featureintel.shared.BadRequestException("chat handle must be at most " + MAX_CHAT_HANDLE + " printable characters");
+        }
+        return h;
     }
 
     /** Resolves a git identity to a person, creating the person on first sight. Idempotent. */
@@ -99,7 +163,7 @@ public class PersonService {
         Map<Long, Person> result = new LinkedHashMap<>();
         Map<Long, List<String>> emails = new HashMap<>();
         jdbc.sql("""
-                        select p.id, p.project_id, p.display_name, p.primary_email, i.email
+                        select p.id, p.project_id, p.display_name, p.primary_email, p.chat_handle, i.email
                         from person p left join person_identity i on i.person_id = p.id
                         """ + where + " order by p.display_name, i.email")
                 .param(param)
@@ -111,7 +175,7 @@ public class PersonService {
                         list.add(email);
                     }
                     result.putIfAbsent(id, new Person(id, rs.getLong("project_id"), rs.getString("display_name"),
-                            rs.getString("primary_email"), list));
+                            rs.getString("primary_email"), list, rs.getString("chat_handle")));
                 });
         return new ArrayList<>(result.values());
     }

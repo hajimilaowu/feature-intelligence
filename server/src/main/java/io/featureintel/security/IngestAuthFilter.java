@@ -24,7 +24,8 @@ import java.util.List;
 class IngestAuthFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(IngestAuthFilter.class);
-    static final List<String> PROTECTED = List.of("/api/v1/harness/hooks", "/api/v1/harness/context", "/api/v1/webhooks/");
+    static final List<String> PROTECTED = List.of("/api/v1/harness/hooks", "/api/v1/harness/context",
+            "/api/v1/harness/lookup", "/api/v1/webhooks/");
 
     private final SecurityProperties properties;
     private final ApiTokenService tokens;

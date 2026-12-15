@@ -221,6 +221,28 @@ function defaultHandler(url: string, init?: RequestInit): unknown {
   return undefined;
 }
 
+async function openMap() {
+  await userEvent.click(await screen.findByRole('tab', { name: '项目功能地图' }));
+}
+
+const positionAnswer = {
+  query: '岗位管理',
+  intent: 'OWNER',
+  answer: 'platform:org 主要由 赵磊 维护（12 次提交）。',
+  targets: [{ kind: 'MODULE', label: 'platform:org', featureKey: null, repository: 'platform', path: 'org', modules: ['platform:org'] }],
+  owners: [
+    { target: 'platform:org', module: 'platform:org', personId: 7, name: '赵磊', email: 'zhao.lei@demo.local', role: 'MAINTAINER', score: 0.62, confirmation: 'INFERRED', evidence: { commits: 12, linesChanged: 80 } },
+  ],
+  recentChanges: [],
+  dependents: [],
+  hints: ['「岗位管理」出现在 platform:org 的 3 个文件和 2 条提交说明里。'],
+  contacts: [
+    { personId: 7, name: '赵磊', role: 'MAINTAINER', reason: 'platform:org 的主要维护人（12 次提交）', email: 'zhao.lei@demo.local', chatName: '企业微信', chatHandle: 'zhaolei', chatUrl: 'https://work.example/chat?u=zhaolei' },
+    { personId: 4, name: '刘洋', role: 'FEATURE_OWNER', reason: '负责 Feature HR-42 岗位管理：岗位列表接口', email: 'liu.yang@demo.local', chatName: '企业微信', chatHandle: null, chatUrl: null },
+  ],
+  features: [{ key: 'HR-42', name: '岗位管理：岗位列表接口', description: null, status: 'DRAFT', ownerName: '刘洋' }],
+};
+
 beforeEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -237,6 +259,7 @@ describe('App', () => {
   it('shows the feature map grouped by domain with personal work highlighted', async () => {
     mockFetch(defaultHandler);
     render(<App />);
+    await openMap();
     const trading = await screen.findByRole('region', { name: '业务域 交易业务' });
     expect(within(trading).getByText('互换交易')).toBeInTheDocument();
     expect(within(trading).getByText('1 个分支在个人开发中（2 个提交未合入）')).toBeInTheDocument();
@@ -248,6 +271,7 @@ describe('App', () => {
   it('opens feature details with branch stage and dependents', async () => {
     mockFetch(defaultHandler);
     render(<App />);
+    await openMap();
     await userEvent.click(await screen.findByRole('button', { name: 'FT-001 互换交易' }));
     const panel = await screen.findByRole('region', { name: 'FT-001 详情' });
     expect(within(panel).getByText('个人开发中 · 2 个提交未合入')).toBeInTheDocument();
@@ -257,6 +281,7 @@ describe('App', () => {
   it('lets a user reject an inferred maintainer', async () => {
     const calls = mockFetch(defaultHandler);
     render(<App />);
+    await openMap();
     await screen.findByText('赵磊');
     await userEvent.click(screen.getByRole('button', { name: '不是 TA' }));
     await waitFor(() => expect(calls.some((c) => c.url === '/api/v1/ownership/55/reject' && c.method === 'POST')).toBe(true));
@@ -273,15 +298,14 @@ describe('App', () => {
     expect(localStorage.getItem('fi.me')).toBe('1');
   });
 
-  it('shows recent AI sessions on a feature', async () => {
-    mockFetch(defaultHandler);
+  it('does not show other people\'s AI sessions on a feature', async () => {
+    const calls = mockFetch(defaultHandler);
     render(<App />);
+    await openMap();
     await userEvent.click(await screen.findByRole('button', { name: 'FT-001 互换交易' }));
-    const sessions = await screen.findByRole('list', { name: '最近的 AI 会话' });
-    expect(within(sessions).getByText('Claude Code')).toBeInTheDocument();
-    expect(within(sessions).getByText('进行中')).toBeInTheDocument();
-    expect(within(sessions).getByText(/改了 2 个文件/)).toBeInTheDocument();
-    expect(within(sessions).getByText('个人分支')).toBeInTheDocument();
+    await screen.findByRole('region', { name: 'FT-001 详情' });
+    expect(screen.queryByRole('list', { name: '最近的 AI 会话' })).not.toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes('/harness/sessions?feature='))).toBe(false);
   });
 
   it('offers the hook install command on my features when I have no AI sessions yet', async () => {
@@ -292,6 +316,7 @@ describe('App', () => {
     const mine = await screen.findByRole('region', { name: '我最近的 AI 会话' });
     expect(await within(mine).findByText(/还没有记录到你的 AI 会话/)).toBeInTheDocument();
     expect(within(mine).getByLabelText('Claude Code 安装命令').textContent).toContain('install --tool claude-code --url http://localhost');
+    expect(within(mine).getByText(/\/who 岗位管理/)).toBeInTheDocument();
   });
 
   it('lists my pending change notifications with the reasons and CI state', async () => {
@@ -385,37 +410,50 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '查看记录' })).toBeInTheDocument();
   });
 
-  it('answers who owns a class with the evidence behind it', async () => {
+  it('opens on one search box and answers who to message about a business name', async () => {
     const calls = mockFetch((url, init) => {
-      if (url.startsWith('/api/v1/projects/fintrade/lookup?'))
-        return {
-          query: '谁负责 LimitService',
-          intent: 'OWNER',
-          answer: 'platform:limit 主要由 赵磊 维护（12 次提交）。CODEOWNERS 写的是 黄丽，可能需要更新。',
-          targets: [
-            { kind: 'FILE', label: 'platform:limit/src/main/java/LimitService.java', featureKey: null, repository: 'platform', path: 'limit/src/main/java/LimitService.java', modules: ['platform:limit'] },
-          ],
-          owners: [
-            { target: 'platform:limit/src/main/java/LimitService.java', module: 'platform:limit', personId: 7, name: '赵磊', email: 'zhao.lei@demo.local', role: 'MAINTAINER', score: 0.62, confirmation: 'INFERRED', evidence: { commits: 12, linesChanged: 80 } },
-          ],
-          recentChanges: [
-            { target: 'platform:limit/src/main/java/LimitService.java', repository: 'platform', path: 'limit/src/main/java/LimitService.java', sha: 'abcdef1234567', authorName: '刘洋', authorEmail: 'liu.yang@demo.local', personId: 4, committedAt: '2026-12-13T08:00:00Z', title: 'Release limit on early termination' },
-          ],
-          dependents: [],
-          hints: [],
-        };
+      if (url === '/api/v1/projects/fintrade/lookup' && init?.method === 'POST') return positionAnswer;
+      return defaultHandler(url, init);
+    });
+    render(<App />);
+    expect(await screen.findByRole('tab', { name: '找负责人' })).toHaveAttribute('aria-selected', 'true');
+    const box = await screen.findByRole('search');
+    await userEvent.type(within(box).getByRole('textbox', { name: '要查找的功能、名称或报错' }), '岗位管理');
+    await userEvent.click(within(box).getByRole('button', { name: '查找' }));
+
+    const result = await screen.findByLabelText('查找结果');
+    const primary = within(result).getByLabelText('找 TA：赵磊');
+    expect(within(primary).getByText(/platform:org 的主要维护人/)).toBeInTheDocument();
+    expect(within(primary).getByText('zhaolei')).toBeInTheDocument();
+    expect(within(primary).getByRole('link', { name: '在企业微信里私信' })).toHaveAttribute(
+      'href',
+      'https://work.example/chat?u=zhaolei',
+    );
+    expect(within(primary).getByRole('link', { name: 'zhao.lei@demo.local' })).toHaveAttribute('href', 'mailto:zhao.lei@demo.local');
+    const backup = within(result).getByLabelText('TA 不在时找：刘洋');
+    expect(within(backup).getByText('还没填企业微信账号')).toBeInTheDocument();
+    expect(within(backup).queryByRole('link', { name: /私信/ })).not.toBeInTheDocument();
+    expect(within(result).getByText('岗位管理：岗位列表接口')).toBeInTheDocument();
+    expect(within(result).getByText(/出现在 platform:org/)).toBeInTheDocument();
+    expect(within(result).getByText('为什么是 TA？查看全部依据')).toBeInTheDocument();
+
+    const post = calls.find((c) => c.url === '/api/v1/projects/fintrade/lookup')!;
+    expect(post.method).toBe('POST');
+    expect(JSON.parse(post.body ?? '{}')).toEqual({ q: '岗位管理' });
+  });
+
+  it('never turns a configured chat link into script', async () => {
+    mockFetch((url, init) => {
+      if (url === '/api/v1/projects/fintrade/lookup')
+        return { ...positionAnswer, contacts: [{ ...positionAnswer.contacts[0], chatUrl: 'javascript:alert(1)' }] };
       return defaultHandler(url, init);
     });
     render(<App />);
     const box = await screen.findByRole('search');
-    await userEvent.type(within(box).getByRole('textbox', { name: '问一个问题' }), '谁负责 LimitService');
-    await userEvent.click(within(box).getByRole('button', { name: '查找' }));
+    await userEvent.type(within(box).getByRole('textbox', { name: '要查找的功能、名称或报错' }), '岗位管理{Enter}');
     const result = await screen.findByLabelText('查找结果');
-    expect(within(result).getByText(/主要由 赵磊 维护/)).toBeInTheDocument();
-    expect(within(result).getByText('维护人')).toBeInTheDocument();
-    expect(within(result).getByText('12 次提交，改动 80 行')).toBeInTheDocument();
-    expect(within(result).getByText(/Release limit on early termination/)).toBeInTheDocument();
-    expect(calls.some((c) => c.url === `/api/v1/projects/fintrade/lookup?q=${encodeURIComponent('谁负责 LimitService')}`)).toBe(true);
+    expect(within(result).queryByRole('link', { name: /私信/ })).not.toBeInTheDocument();
+    expect(within(result).getByText('zhaolei')).toBeInTheDocument();
   });
 
   it('offers example questions taken from the project itself', async () => {
@@ -425,9 +463,32 @@ describe('App', () => {
     const section = box.closest('section')!;
     await userEvent.click(await within(section).findByRole('button', { name: '最近谁改了 limit' }));
     await waitFor(() =>
-      expect(calls.some((c) => c.url === `/api/v1/projects/fintrade/lookup?q=${encodeURIComponent('最近谁改了 limit')}`)).toBe(true),
+      expect(calls.some((c) => c.url === '/api/v1/projects/fintrade/lookup' && c.body === JSON.stringify({ q: '最近谁改了 limit' }))).toBe(true),
     );
     expect(within(section).queryByRole('button', { name: '谁依赖 FT-006' })).not.toBeInTheDocument();
+  });
+
+  it('lets me set my own work-chat handle so colleagues can message me', async () => {
+    const calls = mockFetch((url, init) => {
+      if (url === '/api/v1/contact') return { chatName: '企业微信' };
+      if (url === '/api/v1/projects/fintrade/people')
+        return [{ id: 1, projectId: 1, displayName: '张伟', primaryEmail: 'zhang.wei@demo.local', emails: [], chatHandle: 'old' }];
+      if (url === '/api/v1/projects/fintrade/people/1/contact' && init?.method === 'PUT')
+        return { id: 1, projectId: 1, displayName: '张伟', primaryEmail: 'zhang.wei@demo.local', emails: [], chatHandle: 'zhangwei' };
+      return defaultHandler(url, init);
+    });
+    localStorage.setItem('fi.me', '1');
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: '我的 Feature' }));
+    const card = await screen.findByRole('region', { name: '让同事找得到你' });
+    const input = await within(card).findByRole('textbox', { name: /我的企业微信账号/ });
+    await waitFor(() => expect(input).toHaveValue('old'));
+    await userEvent.clear(input);
+    await userEvent.type(input, 'zhangwei');
+    await userEvent.click(within(card).getByRole('button', { name: '保存' }));
+    expect(await within(card).findByText('已保存')).toBeInTheDocument();
+    const put = calls.find((c) => c.method === 'PUT')!;
+    expect(JSON.parse(put.body ?? '{}')).toEqual({ chatHandle: 'zhangwei' });
   });
 
   it('suggests which tests to run for a change, with a command to run them', async () => {

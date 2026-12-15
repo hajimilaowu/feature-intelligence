@@ -200,6 +200,24 @@ class DemoApiTest {
     }
 
     @Test
+    void lookupFromTheCommandLineAnswersWhoToMessageAsText() throws Exception {
+        JsonNode treasury = list(call("GET", "/api/v1/projects/fintrade/repositories", null).body()).stream()
+                .filter(r -> r.get("name").asString().equals("treasury")).findFirst().orElseThrow();
+        String body = """
+                {"repository":{"root":"%s"},"question":"谁负责 AccountingService"}""".formatted(treasury.get("localPath").asString());
+        assertThat(call("POST", "/api/v1/harness/lookup", body).status()).isEqualTo(401);
+
+        Response r = ingest("/api/v1/harness/lookup", body);
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.body().get("project").asString()).isEqualTo("fintrade");
+        assertThat(r.body().get("text").asString()).startsWith("找 ");
+        assertThat(r.body().get("result").get("contacts").size()).isGreaterThanOrEqualTo(1);
+        assertThat(r.body().get("result").get("contacts").get(0).get("email").asString()).contains("@");
+
+        assertThat(ingest("/api/v1/harness/lookup", "{\"question\":\" \"}").status()).isEqualTo(400);
+    }
+
+    @Test
     void hookScriptCanBeDownloaded() throws Exception {
         HttpResponse<String> res = http.send(HttpRequest.newBuilder(URI.create(
                 "http://localhost:" + environment.getProperty("local.server.port") + "/api/v1/harness/fi-hook.py")).build(),
@@ -370,10 +388,23 @@ class DemoApiTest {
         Response r = call("GET", "/api/v1/projects/fintrade/lookup/examples", null);
         assertThat(r.status()).isEqualTo(200);
         List<String> examples = list(r.body()).stream().map(JsonNode::asString).toList();
-        assertThat(examples).hasSize(3);
+        assertThat(examples).hasSize(4);
         for (String q : examples) {
             assertThat(list(lookup(q).body().get("targets"))).as(q).isNotEmpty();
         }
+        // The first example is a feature's name as people say it, and it leads to someone to message.
+        JsonNode byName = lookup(examples.getFirst()).body();
+        assertThat(examples.getFirst()).doesNotStartWith("谁");
+        assertThat(list(byName.get("contacts"))).isNotEmpty();
+        assertThat(list(byName.get("features"))).isNotEmpty();
+    }
+
+    @Test
+    void aLongQuestionSuchAsAStackTraceIsPosted() throws Exception {
+        String trace = "java.lang.IllegalStateException: boom\\n" + "\\tat com.example.Unknown.run(Unknown.java:1)\\n".repeat(100);
+        Response r = call("POST", "/api/v1/projects/fintrade/lookup", "{\"q\":\"" + trace + "\"}");
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(list(r.body().get("hints")).getFirst().asString()).contains("不在这个项目的代码里");
     }
 
     @Test

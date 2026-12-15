@@ -5,9 +5,11 @@ export type Source =
   | 'GIT'
   | 'BRANCH_NAME'
   | 'COMMIT_HISTORY'
+  | 'COMMIT_MESSAGE'
   | 'CODEOWNERS'
   | 'REVIEW_TRAILER'
-  | 'DEMO_SEED';
+  | 'DEMO_SEED'
+  | 'HARNESS';
 export type Confirmation = 'INFERRED' | 'CONFIRMED' | 'REJECTED';
 export type FeatureStatus = 'DRAFT' | 'ACTIVE' | 'DONE' | 'ARCHIVED';
 export type BranchKind = 'MAIN' | 'INTEGRATION' | 'FEATURE' | 'RELEASE' | 'OTHER';
@@ -271,6 +273,7 @@ export interface PersonInfo {
   displayName: string;
   primaryEmail: string;
   emails: string[];
+  chatHandle?: string | null;
 }
 
 export type LookupIntent = 'OWNER' | 'RECENT' | 'DEPENDENTS' | 'OVERVIEW';
@@ -284,13 +287,35 @@ export interface LookupTarget {
   modules: string[];
 }
 
+export type LookupRole = 'FEATURE_OWNER' | 'TICKET_AUTHOR' | 'CODE_AUTHOR' | 'MAINTAINER' | 'CODEOWNER' | 'CONTRIBUTOR' | 'RECENT_MODIFIER';
+
+/** Who to message, with everything needed to reach them directly in the team's own work chat. */
+export interface LookupContact {
+  personId: number;
+  name: string;
+  role: LookupRole;
+  reason: string;
+  email: string | null;
+  chatName: string;
+  chatHandle: string | null;
+  chatUrl: string | null;
+}
+
+export interface LookupFeatureInfo {
+  key: string;
+  name: string;
+  description: string | null;
+  status: FeatureStatus;
+  ownerName: string | null;
+}
+
 export interface LookupOwner {
   target: string;
   module: string | null;
   personId: number;
   name: string;
   email: string;
-  role: 'FEATURE_OWNER' | 'MAINTAINER' | 'CODEOWNER' | 'CONTRIBUTOR' | 'RECENT_MODIFIER';
+  role: LookupRole;
   score: number | null;
   confirmation: Confirmation | null;
   evidence: Record<string, unknown>;
@@ -327,6 +352,12 @@ export interface LookupResult {
   recentChanges: LookupRecentChange[];
   dependents: LookupDependent[];
   hints: string[];
+  contacts: LookupContact[];
+  features: LookupFeatureInfo[];
+}
+
+export interface ContactSettings {
+  chatName: string;
 }
 
 export type TestReasonKind =

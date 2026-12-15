@@ -28,6 +28,16 @@ management:
         include: health,info
 
 fi:
+  contact:
+    # The work chat your team messages each other in; lookups say "企业微信：zhangsan" with this name.
+    chat-name: ${FI_CHAT_NAME:工作软件}
+    # Optional link that opens a direct chat, with {handle} and {email} filled in,
+    # e.g. https://teams.microsoft.com/l/chat/0/0?users={email}. Empty shows the handle and email only.
+    chat-url-template: ${FI_CHAT_URL_TEMPLATE:}
+  features:
+    # Ticket prefixes (comma separated, e.g. HR,PAY) whose ids in commit messages on develop/main become features.
+    # Empty: the prefixes of the features the project already has, from feature branches or added by hand.
+    key-prefixes: ${FI_FEATURE_KEY_PREFIXES:}
   git:
     # Where remote repositories are cloned. FI_WORKSPACE is the older name and still works.
     workspace: ${FI_GIT_WORKSPACE:${FI_WORKSPACE:${java.io.tmpdir}/feature-intelligence}}

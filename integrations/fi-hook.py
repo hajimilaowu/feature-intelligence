@@ -11,9 +11,21 @@ Install in a repository (run inside the repository):
 The API token comes from your Feature Intelligence administrator. It is stored in .git/feature-intelligence.json
 (readable only by you, never committed). ``--token`` works too, but leaves the token in your shell history.
 
+Find who to message about something, from any terminal or inside the AI tool:
+
+    python3 fi-hook.py who 岗位管理                # a business or feature name, as people say it
+    python3 fi-hook.py who PositionService         # a class, file or module
+    python3 fi-hook.py who GET /api/positions/42   # an API path
+    pbpaste | python3 fi-hook.py who               # a pasted stack trace
+
+``install`` also makes this available inside the AI tool: an MCP tool ``find_owner`` and a ``/who`` command for
+Claude Code, Codex and OpenCode (``--no-agent-tools`` skips that). ``--chat <handle>`` saves your own work-chat
+handle, so colleagues who look you up see how to message you.
+
 Other commands:
 
     python3 fi-hook.py context     # show the context a new AI session on this branch would get
+    python3 fi-hook.py mcp         # run the MCP server (started by the AI tool, not by you)
     python3 fi-hook.py uninstall --tool claude-code
 
 The tool calls ``fi-hook.py hook <tool>`` on SessionStart, PostToolUse, Stop and SessionEnd. Claude Code and Codex
@@ -40,7 +52,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 HOME_DIR = Path(os.environ.get("FI_HOME", Path.home() / ".feature-intelligence"))
 CONFIG_NAME = "feature-intelligence.json"
 MARKER = "fi-hook.py"
@@ -184,6 +196,7 @@ def build_request(tool: str, event: dict, repo: dict, config: dict, cwd: str) ->
         "toolName": event.get("tool_name"),
         "files": edited_files(event, repo["root"]) if name == "PostToolUse" else [],
         "reason": event.get("reason"),
+        "chatHandle": config.get("chatHandle"),
     }
 
 
@@ -474,6 +487,11 @@ def cmd_install(args: argparse.Namespace) -> int:
         os.chmod(config_file, 0o600)  # the file may hold the API token
     except OSError:
         pass
+    if args.chat:
+        user_file = HOME_DIR / "config.json"
+        user_config = read_json(user_file)
+        user_config["chatHandle"] = args.chat.strip()
+        write_json(user_file, user_config)
 
     script = installed_script()
     if args.tool in PLUGIN_TOOLS:
@@ -495,6 +513,9 @@ def cmd_install(args: argparse.Namespace) -> int:
         print("start codex in this repository and run /hooks.")
     else:
         print(".claude/settings.local.json is personal and excluded from commits. Start a new Claude Code session to use it.")
+    if not args.no_agent_tools:
+        for line in install_agent_tools(args.tool, root, gdir, script):
+            print(line)
     preview = fetch_context(cwd, config)
     if preview:
         print("\n" + preview)
@@ -516,6 +537,8 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         if path.exists():
             write_json(path, remove_hooks(read_json(path)))
     print(f"Removed Feature Intelligence hooks for {args.tool} from {path}")
+    for line in uninstall_agent_tools(args.tool, Path(repo["root"])):
+        print(line)
     return 0
 
 
@@ -547,6 +570,282 @@ def cmd_context(_: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- who: find the person to message
+
+MCP_NAME = "feature-intelligence"
+MCP_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
+FIND_OWNER_TOOL = {
+    "name": "find_owner",
+    "title": "找负责人 / Find the owner",
+    "description": (
+        "Find who to message about part of this company's software: a feature or business name as people say it "
+        "(e.g. 岗位管理, 工资条导出), a class, file or module, an API path (GET /api/positions/42), a ticket id, or a "
+        "pasted stack trace. Returns the responsible developer and a backup with their work-chat handle and email, "
+        "what the feature is, and the evidence from git history. Use it when someone asks whose code, feature or bug "
+        "something is, or who to ask about it. Show the answer to the user as returned; do not message anyone."),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "question": {"type": "string",
+                         "description": "What to look up, in the user's words, or the stack trace / error text."},
+            "directory": {"type": "string",
+                          "description": "Absolute path of the repository the question is about. Optional; "
+                                         "defaults to the directory the tool runs in."},
+        },
+        "required": ["question"],
+    },
+}
+
+
+def lookup(question: str, cwd: str) -> tuple[bool, str]:
+    """Asks the server who to message. Returns (ok, text to show)."""
+    config = load_config(cwd)
+    if not config.get("url"):
+        return False, ("Feature Intelligence is not set up here. Run: fi-hook.py install --tool <tool> --url <server> "
+                       "inside a repository, or set FI_URL.")
+    payload = {"project": config.get("project"), "repository": repo_info(cwd), "question": question}
+    try:
+        response = post(config["url"], "/api/v1/harness/lookup", payload, float(config.get("lookupTimeoutSeconds", 15)),
+                        config.get("token"))
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            return False, "服务器需要 API token：请向 Feature Intelligence 管理员要一个，然后用 FI_TOKEN=<token> 重新运行 install。"
+        try:
+            detail = json.loads(e.read().decode("utf-8")).get("detail")
+        except (ValueError, OSError, AttributeError):
+            detail = None
+        return False, detail or f"{config['url']} 返回了 {e.code}"
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        return False, f"连不上 {config['url']}：{e}"
+    return True, response.get("text") or "没有找到。"
+
+
+def cmd_who(args: argparse.Namespace) -> int:
+    question = " ".join(args.question).strip()
+    if not question and not sys.stdin.isatty():
+        question = sys.stdin.read().strip()
+    if not question:
+        print("说一个功能、类名、接口路径或工单号，或者把报错粘贴进来：fi-hook.py who 岗位管理", file=sys.stderr)
+        return 1
+    ok, text = lookup(question, os.getcwd())
+    print(text, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
+
+
+def mcp_response(message: dict, cwd: str) -> dict | None:
+    """Answers one MCP (JSON-RPC 2.0) message; None for notifications."""
+    method = message.get("method")
+    msg_id = message.get("id")
+    if msg_id is None:
+        return None
+    params = message.get("params") or {}
+    if method == "initialize":
+        requested = params.get("protocolVersion")
+        result = {"protocolVersion": requested if requested in MCP_PROTOCOLS else MCP_PROTOCOLS[0],
+                  "capabilities": {"tools": {}},
+                  "serverInfo": {"name": MCP_NAME, "version": VERSION}}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": [FIND_OWNER_TOOL]}
+    elif method == "tools/call":
+        arguments = params.get("arguments") or {}
+        if params.get("name") != FIND_OWNER_TOOL["name"]:
+            return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": "Unknown tool"}}
+        question = str(arguments.get("question") or "").strip()
+        directory = arguments.get("directory")
+        where = directory if isinstance(directory, str) and os.path.isdir(directory) else cwd
+        ok, text = lookup(question, where) if question else (False, "question is empty")
+        result = {"content": [{"type": "text", "text": text}], "isError": not ok}
+    else:
+        return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
+    return {"jsonrpc": "2.0", "id": msg_id, "result": result}
+
+
+def cmd_mcp(_: argparse.Namespace) -> int:
+    """A minimal MCP server over stdio: one JSON-RPC message per line."""
+    cwd = os.getcwd()
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except ValueError:
+            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
+        else:
+            try:
+                reply = mcp_response(message, cwd) if isinstance(message, dict) else None
+            except Exception as e:  # noqa: BLE001 - keep serving
+                log(f"mcp: {type(e).__name__}: {e}")
+                reply = {"jsonrpc": "2.0", "id": message.get("id"), "error": {"code": -32603, "message": "Internal error"}}
+        if reply is not None:
+            sys.stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+    return 0
+
+
+# ---------------------------------------------------------------- make `who` available inside the AI tools
+
+WHO_PROMPT = """\
+---
+description: 找负责人：功能、业务名称、类、接口或报错是谁负责的
+argument-hint: <功能名 / 类名 / 接口路径 / 工单号 / 报错>
+---
+<!-- generated by fi-hook.py; edit freely, `fi-hook.py uninstall` removes it only while this line is here -->
+Use the `find_owner` tool from the feature-intelligence MCP server to find who to message about:
+
+$ARGUMENTS
+
+Pass that text as `question`, and this repository's absolute path as `directory`. Show the result as it comes back,
+including the person's work-chat handle and email. Do not message anyone yourself. If the tool is not available, run
+`__PYTHON__ __SCRIPT__ who` with the text on standard input (for example with a quoted heredoc) and show its output.
+"""
+
+
+def who_prompt(script: Path) -> str:
+    return WHO_PROMPT.replace("__PYTHON__", sys.executable).replace("__SCRIPT__", str(script))
+
+
+def mcp_command(script: Path) -> list[str]:
+    return [sys.executable, str(script), "mcp"]
+
+
+def is_tracked(root: Path, relative: str) -> bool:
+    return git(str(root), "ls-files", "--error-unmatch", relative) is not None
+
+
+def write_ours(path: Path, text: str) -> bool:
+    """Writes a generated file unless the user has their own file there."""
+    if path.exists() and MARKER not in path.read_text(encoding="utf-8", errors="replace"):
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return True
+
+
+def remove_ours(path: Path) -> bool:
+    if path.exists() and MARKER in path.read_text(encoding="utf-8", errors="replace"):
+        path.unlink()
+        return True
+    return False
+
+
+def codex_home() -> Path:
+    return Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+
+
+def opencode_config() -> Path:
+    base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    return base / "opencode" / "opencode.json"
+
+
+CODEX_BEGIN = "# >>> feature-intelligence (generated by fi-hook.py)"
+CODEX_END = "# <<< feature-intelligence"
+
+
+def toml_string(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def install_agent_tools(tool: str, root: Path, gdir: Path, script: Path) -> list[str]:
+    """Registers the find_owner MCP tool and a /who command. Returns what was done, for the user to read."""
+    done: list[str] = []
+    command = mcp_command(script)
+    if tool == "claude-code":
+        relative = ".mcp.json"
+        if is_tracked(root, relative):
+            done.append(".mcp.json is shared in this repository, so it was left alone. Add the lookup tool for "
+                        "yourself with:")
+            done.append("  claude mcp add --scope local " + MCP_NAME + " -- " + " ".join(f'"{c}"' for c in command))
+        else:
+            path = root / relative
+            data = read_json(path)
+            data.setdefault("mcpServers", {})[MCP_NAME] = {"type": "stdio", "command": command[0], "args": command[1:]}
+            write_json(path, data)
+            exclude_locally(gdir, relative)
+            done.append("Added the find_owner tool in .mcp.json (personal, excluded from commits). Claude Code asks "
+                        "once whether to use it.")
+        if write_ours(root / ".claude" / "commands" / "who.md", who_prompt(script)):
+            exclude_locally(gdir, ".claude/commands/who.md")
+            done.append("Added the /who command for Claude Code.")
+    elif tool == "codex":
+        config = codex_home() / "config.toml"
+        text = config.read_text(encoding="utf-8") if config.exists() else ""
+        if f"[mcp_servers.{MCP_NAME}]" in text and CODEX_BEGIN not in text:
+            done.append(f"{config} already has a {MCP_NAME} MCP server; left as it is.")
+        else:
+            if CODEX_BEGIN in text:
+                start = text.index(CODEX_BEGIN)
+                end = text.index(CODEX_END, start) + len(CODEX_END) if CODEX_END in text[start:] else len(text)
+                text = (text[:start] + text[end:]).rstrip("\n")
+            block = "\n".join([CODEX_BEGIN, f"[mcp_servers.{MCP_NAME}]", f"command = {toml_string(command[0])}",
+                               "args = [" + ", ".join(toml_string(a) for a in command[1:]) + "]", CODEX_END])
+            config.parent.mkdir(parents=True, exist_ok=True)
+            config.write_text((text + "\n\n" if text.strip() else "") + block + "\n", encoding="utf-8")
+            done.append(f"Added the find_owner MCP tool to {config}.")
+        if write_ours(codex_home() / "prompts" / "who.md", who_prompt(script)):
+            done.append("Added the /prompts:who command for Codex.")
+    elif tool == "opencode":
+        config = opencode_config()
+        try:
+            data = read_json(config)
+        except ValueError:
+            data = None
+        entry = {"type": "local", "command": command, "enabled": True}
+        if data is None:
+            done.append(f"{config} is not plain JSON, so it was left alone. Add this under \"mcp\":")
+            done.append("  " + json.dumps({MCP_NAME: entry}, ensure_ascii=False))
+        else:
+            data.setdefault("mcp", {})[MCP_NAME] = entry
+            write_json(config, data)
+            done.append(f"Added the find_owner MCP tool to {config}.")
+        if write_ours(root / ".opencode" / "command" / "who.md", who_prompt(script)):
+            exclude_locally(gdir, ".opencode/command/who.md")
+            done.append("Added the /who command for OpenCode.")
+    else:
+        done.append(f"In pi, ask it to run: {sys.executable} {script} who <question>")
+    return done
+
+
+def uninstall_agent_tools(tool: str, root: Path) -> list[str]:
+    done: list[str] = []
+    if tool == "claude-code":
+        path = root / ".mcp.json"
+        if path.exists() and not is_tracked(root, ".mcp.json"):
+            data = read_json(path)
+            if data.get("mcpServers", {}).pop(MCP_NAME, None) is not None:
+                if data["mcpServers"] or len(data) > 1:
+                    write_json(path, data)
+                else:
+                    path.unlink()
+                done.append("Removed the find_owner tool from .mcp.json.")
+        if remove_ours(root / ".claude" / "commands" / "who.md"):
+            done.append("Removed the /who command.")
+    elif tool == "codex":
+        config = codex_home() / "config.toml"
+        text = config.read_text(encoding="utf-8") if config.exists() else ""
+        if CODEX_BEGIN in text and CODEX_END in text:
+            start = text.index(CODEX_BEGIN)
+            end = text.index(CODEX_END, start) + len(CODEX_END)
+            config.write_text((text[:start].rstrip("\n") + "\n" + text[end:].lstrip("\n")).lstrip("\n"), encoding="utf-8")
+            done.append(f"Removed the find_owner MCP tool from {config}.")
+        if remove_ours(codex_home() / "prompts" / "who.md"):
+            done.append("Removed the /prompts:who command.")
+    elif tool == "opencode":
+        config = opencode_config()
+        try:
+            data = read_json(config)
+        except ValueError:
+            data = {}
+        if data.get("mcp", {}).pop(MCP_NAME, None) is not None:
+            write_json(config, data)
+            done.append(f"Removed the find_owner MCP tool from {config}.")
+        if remove_ours(root / ".opencode" / "command" / "who.md"):
+            done.append("Removed the /who command.")
+    return done
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="fi-hook.py", description="Feature Intelligence hook adapter")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -557,9 +856,15 @@ def main(argv: list[str]) -> int:
     install.add_argument("--url", help="Feature Intelligence server, e.g. http://localhost:8080")
     install.add_argument("--project", help="project key, only needed if the repository is in several projects")
     install.add_argument("--token", help="API token (prefer the FI_TOKEN environment variable)")
+    install.add_argument("--chat", help="your own work-chat handle, shown to colleagues who look you up")
+    install.add_argument("--no-agent-tools", action="store_true",
+                         help="do not add the find_owner MCP tool and the /who command")
     uninstall = sub.add_parser("uninstall", help="remove hooks from the current repository")
     uninstall.add_argument("--tool", choices=TOOLS, required=True)
     sub.add_parser("context", help="print the context a new session on this branch would get")
+    who = sub.add_parser("who", help="find who to message about a feature, class, API path, ticket or stack trace")
+    who.add_argument("question", nargs="*", help="what to look up; reads standard input when empty")
+    sub.add_parser("mcp", help="run the MCP server that gives AI tools the find_owner tool")
     sub.add_parser("version")
     args = parser.parse_args(argv)
 
@@ -578,6 +883,10 @@ def main(argv: list[str]) -> int:
         return cmd_uninstall(args)
     if args.command == "context":
         return cmd_context(args)
+    if args.command == "who":
+        return cmd_who(args)
+    if args.command == "mcp":
+        return cmd_mcp(args)
     print(VERSION)
     return 0
 

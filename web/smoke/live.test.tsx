@@ -14,6 +14,7 @@ beforeAll(() => {
 describe('live smoke test against the demo project', () => {
   it('renders the three pages with real data', async () => {
     render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: '项目功能地图' }, { timeout: 10000 }));
     const trading = await screen.findByRole('region', { name: '业务域 交易业务' }, { timeout: 10000 });
     expect(within(trading).getByRole('button', { name: /FT-001/ })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '业务域 未归类' })).toHaveTextContent('FT-009');
@@ -58,13 +59,26 @@ describe('live smoke test against the demo project', () => {
     expect(within(changes).getAllByText('trade-core').length).toBeGreaterThan(0);
   });
 
-  it('finds an owner and suggests tests for a merged change', async () => {
+  it('finds who to message from a tester\'s plain words, and from a class name', async () => {
     render(<App />);
-    const box = await screen.findByRole('region', { name: '找负责人和知识' }, { timeout: 10000 });
-    await userEvent.type(within(box).getByRole('textbox', { name: '问一个问题' }), '谁负责 TradeLedgerService');
+    const box = await screen.findByRole('search', undefined, { timeout: 10000 });
+    const input = within(box).getByRole('textbox', { name: '要查找的功能、名称或报错' });
+    await userEvent.type(input, '额度管理页面报错了');
     await userEvent.click(within(box).getByRole('button', { name: '查找' }));
-    const result = await within(box).findByLabelText('查找结果', undefined, { timeout: 10000 });
-    expect(within(result).getByLabelText('负责人')).toHaveTextContent('李娜');
+    let result = await screen.findByLabelText('查找结果', undefined, { timeout: 10000 });
+    const owner = within(result).getByLabelText('找 TA：黄丽');
+    expect(owner).toHaveTextContent('huang.li');
+    expect(within(owner).getByRole('link', { name: 'huang.li@demo.local' })).toBeInTheDocument();
+    if (process.env.FI_SMOKE_EXPECT_CHAT_URL) {
+      expect(within(owner).getByRole('link', { name: /私信/ }).getAttribute('href')).toContain('huang.li');
+    }
+    expect(within(result).getByText('额度')).toBeInTheDocument();
+
+    await userEvent.clear(input);
+    await userEvent.type(input, '谁负责 TradeLedgerService');
+    await userEvent.click(within(box).getByRole('button', { name: '查找' }));
+    result = await screen.findByLabelText('查找结果', undefined, { timeout: 10000 });
+    expect(await within(result).findByLabelText('找 TA：李娜', undefined, { timeout: 10000 })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('tab', { name: '变更通知中心' }));
     const changes = await screen.findByRole('region', { name: '最近合入集成分支的变更' }, { timeout: 10000 });

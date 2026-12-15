@@ -58,14 +58,15 @@ class LookupServiceTest extends IntegrationTest {
     @Test
     void examplesAndHintsUseThisProjectsOwnNames() {
         List<String> examples = lookup.examples(projectKey);
-        assertThat(examples).hasSize(3);
-        assertThat(examples.get(0)).matches("谁负责 (SettlementService|FxQuoteService)");
-        assertThat(examples.get(1)).matches("最近谁改了 (settlement|fx-quote)");
-        assertThat(examples.get(2)).isEqualTo("谁依赖 PAY-101");
+        assertThat(examples).hasSize(4);
+        assertThat(examples.get(0)).isEqualTo("multi currency settlement");
+        assertThat(examples.get(1)).matches("谁负责 (SettlementService|FxQuoteService)");
+        assertThat(examples.get(2)).matches("最近谁改了 (settlement|fx-quote)");
+        assertThat(examples.get(3)).isEqualTo("谁依赖 PAY-101");
         assertThat(String.join(" ", examples)).doesNotContain("Test").doesNotContain("(root)");
 
         LookupResult none = lookup.lookup(projectKey, "谁负责 NoSuchThing");
-        assertThat(none.hints().getFirst()).contains("NoSuchThing").contains(examples.get(0))
+        assertThat(none.hints().getFirst()).contains("NoSuchThing").contains(examples.get(1))
                 .doesNotContain("TradeLedgerService").doesNotContain("FT-00");
     }
 

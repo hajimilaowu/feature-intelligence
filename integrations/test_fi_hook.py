@@ -41,8 +41,12 @@ class FakeServer:
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
-                answer = {"recognized": True, "featureKey": "FT-002",
-                          "context": "# Feature FT-002" if body.get("event") in ("SessionStart", "Preview") else None}
+                if self.path == "/api/v1/harness/lookup":
+                    answer = {"project": "fintrade", "text": "找 张伟：FT-002 负责人\n  企业微信：zhangwei",
+                              "result": {}}
+                else:
+                    answer = {"recognized": True, "featureKey": "FT-002",
+                              "context": "# Feature FT-002" if body.get("event") in ("SessionStart", "Preview") else None}
                 data = json.dumps(answer).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -79,7 +83,11 @@ class FiHookTest(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", "init")
         git(self.repo, "checkout", "-q", "-b", "feature/FT-002-cashflow-rounding")
         self.server = FakeServer()
-        self.env = {**os.environ, "FI_HOME": str(self.home)}
+        self.user_home = base / "user-home"
+        self.user_home.mkdir()
+        # Never touch the real home directory: agent configs (Codex, OpenCode) live under these.
+        self.env = {**os.environ, "FI_HOME": str(self.home), "HOME": str(self.user_home),
+                    "CODEX_HOME": str(self.user_home / ".codex"), "XDG_CONFIG_HOME": str(self.user_home / ".config")}
         self.env.pop("FI_URL", None)
         self.env.pop("FI_PROJECT", None)
         self.env.pop("FI_TOKEN", None)
@@ -294,6 +302,128 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
         r = self.run_script("context")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("# Feature FT-002", r.stdout)
+
+    # ---- finding the person to message
+
+    def test_who_asks_the_server_and_prints_who_to_message(self):
+        self.install("claude-code")
+        self.server.requests.clear()
+        r = self.run_script("who", "岗位管理", "报错了")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("找 张伟", r.stdout)
+        path, body = self.server.requests[-1]
+        self.assertEqual(path, "/api/v1/harness/lookup")
+        self.assertEqual(body["question"], "岗位管理 报错了")
+        self.assertEqual(body["project"], "fintrade")
+        self.assertEqual(body["repository"]["root"], str(self.repo.resolve()))
+
+        trace = "java.lang.IllegalStateException\n\tat com.acme.Foo.bar(Foo.java:3)\n"
+        r = self.run_script("who", stdin=trace)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.server.requests[-1][1]["question"], trace.strip())
+
+    def test_who_explains_what_is_missing(self):
+        r = self.run_script("who", "岗位管理")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not set up", r.stderr)
+        self.server.required_token = "secret"
+        self.install("claude-code")
+        r = self.run_script("who", "岗位管理")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("token", r.stderr)
+
+    def test_mcp_server_offers_find_owner(self):
+        self.install("claude-code")
+        messages = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+             "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+             "params": {"name": "find_owner", "arguments": {"question": "PositionService", "directory": str(self.repo)}}},
+            {"jsonrpc": "2.0", "id": 4, "method": "nope"},
+        ]
+        r = self.run_script("mcp", stdin="\n".join(json.dumps(m) for m in messages) + "\n")
+        replies = [json.loads(line) for line in r.stdout.splitlines()]
+        self.assertEqual([x["id"] for x in replies], [1, 2, 3, 4])
+        self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-06-18")
+        self.assertIn("tools", replies[0]["result"]["capabilities"])
+        self.assertEqual(replies[1]["result"]["tools"][0]["name"], "find_owner")
+        self.assertFalse(replies[2]["result"]["isError"])
+        self.assertIn("找 张伟", replies[2]["result"]["content"][0]["text"])
+        self.assertEqual(self.server.requests[-1][1]["question"], "PositionService")
+        self.assertEqual(replies[3]["error"]["code"], -32601)
+
+    def test_claude_code_install_adds_the_tool_and_the_who_command_and_chat_handle(self):
+        r = self.run_script("install", "--tool", "claude-code", "--url", self.server.url, "--chat", "zhangwei")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        mcp = json.loads((self.repo / ".mcp.json").read_text())
+        server = mcp["mcpServers"]["feature-intelligence"]
+        self.assertEqual(server["args"][-1], "mcp")
+        self.assertIn("fi-hook.py", server["args"][0])
+        who = (self.repo / ".claude" / "commands" / "who.md").read_text()
+        self.assertIn("find_owner", who)
+        self.assertIn("$ARGUMENTS", who)
+        exclude = (self.repo / ".git" / "info" / "exclude").read_text().splitlines()
+        self.assertIn("/.mcp.json", exclude)
+        self.assertIn("/.claude/commands/who.md", exclude)
+        self.assertEqual(json.loads((self.home / "config.json").read_text())["chatHandle"], "zhangwei")
+
+        self.hook("claude-code", {"hook_event_name": "SessionStart", "session_id": "s1", "cwd": str(self.repo)})
+        self.assertEqual(self.server.requests[-1][1]["chatHandle"], "zhangwei")
+
+        r = self.run_script("uninstall", "--tool", "claude-code")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.repo / ".mcp.json").exists())
+        self.assertFalse((self.repo / ".claude" / "commands" / "who.md").exists())
+
+    def test_a_shared_mcp_json_and_the_users_own_who_command_are_left_alone(self):
+        (self.repo / ".mcp.json").write_text('{"mcpServers": {"team": {"command": "x"}}}')
+        (self.repo / ".claude" / "commands").mkdir(parents=True)
+        (self.repo / ".claude" / "commands" / "who.md").write_text("my own command")
+        git(self.repo, "add", ".mcp.json")
+        git(self.repo, "commit", "-q", "-m", "team mcp")
+        r = self.run_script("install", "--tool", "claude-code", "--url", self.server.url)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("claude mcp add --scope local", r.stdout)
+        self.assertEqual(json.loads((self.repo / ".mcp.json").read_text()), {"mcpServers": {"team": {"command": "x"}}})
+        self.assertEqual((self.repo / ".claude" / "commands" / "who.md").read_text(), "my own command")
+
+    def test_codex_install_adds_a_marked_block_once_and_uninstall_removes_only_it(self):
+        config = self.user_home / ".codex" / "config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text('model = "gpt-5"\n\n[mcp_servers.other]\ncommand = "other"\n')
+        self.install("codex")
+        self.install("codex")
+        text = config.read_text()
+        self.assertEqual(text.count("[mcp_servers.feature-intelligence]"), 1)
+        self.assertIn('model = "gpt-5"', text)
+        self.assertIn('args = [', text)
+        self.assertTrue((self.user_home / ".codex" / "prompts" / "who.md").exists())
+        self.run_script("uninstall", "--tool", "codex")
+        text = config.read_text()
+        self.assertNotIn("feature-intelligence", text)
+        self.assertIn("[mcp_servers.other]", text)
+        self.assertFalse((self.user_home / ".codex" / "prompts" / "who.md").exists())
+
+    def test_opencode_install_merges_its_user_config(self):
+        config = self.user_home / ".config" / "opencode" / "opencode.json"
+        config.parent.mkdir(parents=True)
+        config.write_text('{"theme": "dark"}')
+        self.install("opencode")
+        data = json.loads(config.read_text())
+        self.assertEqual(data["theme"], "dark")
+        self.assertEqual(data["mcp"]["feature-intelligence"]["type"], "local")
+        self.assertEqual(data["mcp"]["feature-intelligence"]["command"][-1], "mcp")
+        self.assertTrue((self.repo / ".opencode" / "command" / "who.md").exists())
+        self.run_script("uninstall", "--tool", "opencode")
+        self.assertNotIn("feature-intelligence", json.loads(config.read_text()).get("mcp", {}))
+
+    def test_no_agent_tools_installs_only_the_hooks(self):
+        r = self.run_script("install", "--tool", "claude-code", "--url", self.server.url, "--no-agent-tools")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.repo / ".mcp.json").exists())
+        self.assertFalse((self.repo / ".claude" / "commands" / "who.md").exists())
 
 
 if __name__ == "__main__":

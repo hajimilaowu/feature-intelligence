@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import type { Feature, FeatureMap, Viewer } from '../types';
 import { FeatureDetailPanel } from '../components/FeatureDetailPanel';
@@ -102,8 +102,18 @@ export function MyFeaturesPage({ map, viewer, onChanged }: Props) {
       )}
 
       {me != null && (
+        <ChatHandleCard
+          key={me}
+          project={map.project.key}
+          personId={me}
+          onSaved={onChanged}
+        />
+      )}
+
+      {me != null && (
         <section className="my-ai" aria-label="我最近的 AI 会话">
           <h3>我最近的 AI 会话</h3>
+          {viewer.signedIn && <p className="muted">只有你自己能看到这里，别人看不到你的 AI 会话。</p>}
           <AiSessions
             project={map.project.key}
             personId={me}
@@ -113,5 +123,66 @@ export function MyFeaturesPage({ map, viewer, onChanged }: Props) {
         </section>
       )}
     </div>
+  );
+}
+
+/** Colleagues who look you up see this handle, so they can message you directly instead of asking around. */
+function ChatHandleCard({
+  project,
+  personId,
+  onSaved,
+}: {
+  project: string;
+  personId: number;
+  onSaved: () => void;
+}) {
+  const [chatName, setChatName] = useState('工作软件');
+  const [value, setValue] = useState('');
+  const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .contactSettings()
+      .then((c) => setChatName(c.chatName))
+      .catch(() => undefined);
+    api
+      .people(project)
+      .then((list) => setValue(list.find((x) => x.id === personId)?.chatHandle ?? ''))
+      .catch(() => undefined);
+  }, [project, personId]);
+
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    setState('saving');
+    setError(null);
+    api
+      .setChatHandle(project, personId, value.trim())
+      .then(() => {
+        setState('saved');
+        onSaved();
+      })
+      .catch((err: Error) => {
+        setError(err.message);
+        setState('idle');
+      });
+  };
+
+  return (
+    <section className="chat-handle" aria-label="让同事找得到你">
+      <h3>让同事找得到你</h3>
+      <p className="muted">别人查到你负责的功能时，会看到这个账号，直接私信你。</p>
+      <form onSubmit={save} className="inline-form">
+        <label>
+          我的{chatName}账号{' '}
+          <input value={value} onChange={(e) => setValue(e.target.value)} maxLength={200} placeholder="例如 zhangwei" />
+        </label>
+        <button type="submit" disabled={state === 'saving'}>
+          {state === 'saving' ? '保存中…' : '保存'}
+        </button>
+        {state === 'saved' && <span className="muted">已保存</span>}
+      </form>
+      {error && <p className="error">{error}</p>}
+    </section>
   );
 }

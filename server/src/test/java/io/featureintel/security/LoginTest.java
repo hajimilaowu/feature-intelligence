@@ -189,6 +189,25 @@ class LoginTest {
     }
 
     @Test
+    void aSignedInPersonSeesOnlyTheirOwnAiSessionsAndSetsOnlyTheirOwnContact() throws Exception {
+        Browser zhang = signIn("zhang.wei@demo.local", "张伟");
+        long myId = zhang.send("GET", url("/api/v1/projects/fintrade/me"), null).json().get("id").asLong();
+        Response mine = zhang.send("GET", url("/api/v1/projects/fintrade/harness/sessions"), null);
+        assertThat(mine.status()).isEqualTo(200);
+        assertThat(list(mine.json())).allMatch(s -> s.get("personId").asLong() == myId);
+        Response others = zhang.send("GET", url("/api/v1/projects/fintrade/harness/sessions?person=" + (myId + 1)), null);
+        assertThat(others.status()).isEqualTo(403);
+
+        String csrf = zhang.cookie("XSRF-TOKEN");
+        Response set = zhang.send("PUT", url("/api/v1/projects/fintrade/people/" + myId + "/contact"),
+                "{\"chatHandle\":\"zhangwei\"}", "X-XSRF-TOKEN", csrf);
+        assertThat(set.status()).isEqualTo(200);
+        Response refused = zhang.send("PUT", url("/api/v1/projects/fintrade/people/" + (myId + 1) + "/contact"),
+                "{\"chatHandle\":\"someone\"}", "X-XSRF-TOKEN", csrf);
+        assertThat(refused.status()).isEqualTo(403);
+    }
+
+    @Test
     void someoneWithoutCommitsCanSignInButIsNotAnyoneInTheProject() throws Exception {
         Browser guest = signIn("new.hire@demo.local", "新同事");
         assertThat(guest.send("GET", url("/api/v1/projects/fintrade/map"), null).status()).isEqualTo(200);

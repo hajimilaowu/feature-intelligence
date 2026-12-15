@@ -80,6 +80,9 @@ public class HarnessService {
         String context = null;
         switch (req.event()) {
             case "SessionStart" -> {
+                if (req.chatHandle() != null && !req.chatHandle().isBlank() && req.userEmail() != null) {
+                    people.setChatHandleByEmail(req.userEmail(), req.chatHandle());
+                }
                 context = render(r);
                 jdbc.sql("update harness_session set context_chars = ? where id = ?").params(context.length(), sessionId).update();
                 recordEvent(sessionId, "SESSION_START", null, null, null);
@@ -107,6 +110,34 @@ public class HarnessService {
         Resolved r = (Resolved) resolved;
         return new HookResponse(true, null, r.project().key(), r.repo().name(), r.branch(), r.ctx().featureKey(),
                 r.ctx().stage().name(), render(r), null);
+    }
+
+    /**
+     * The project a question from an AI tool or the command line is about: the one named, or the one the developer's
+     * current repository belongs to.
+     */
+    @Transactional(readOnly = true)
+    public String projectFor(String projectKey, HookRequest.Repo repository) {
+        if (projectKey != null && !projectKey.isBlank()) {
+            return projects.getByKey(projectKey.trim()).key();
+        }
+        if (repository == null || blank(repository.root())) {
+            List<Project> all = projects.list();
+            if (all.size() == 1) {
+                return all.getFirst().key();
+            }
+            throw new BadRequestException("有多个项目，请在仓库目录里运行，或者用 --project 指定项目");
+        }
+        Object resolved = resolve(new HookRequest("cli", "Lookup", "lookup", null, repository, null, null, null, null, null, null));
+        if (resolved instanceof HookResponse unknown) {
+            // Asked from a folder that is not a registered repository: with a single project there is no doubt.
+            List<Project> all = projects.list();
+            if (all.size() == 1) {
+                return all.getFirst().key();
+            }
+            throw new BadRequestException(unknown.message());
+        }
+        return ((Resolved) resolved).project().key();
     }
 
     private Object resolve(HookRequest req) {

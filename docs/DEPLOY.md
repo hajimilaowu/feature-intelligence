@@ -29,6 +29,9 @@ openssl rand -hex 32     # use the output for FI_ADMIN_TOKEN, run again for FI_G
 | `FI_OIDC_EMAIL_CLAIM` | `email` | Claim that holds the person's email. It links the signed-in person to their commits. |
 | `FI_INGEST_AUTH` | `required` | AI tool hooks and Git/CI webhooks must send an API token (or a valid GitHub signature). |
 | `FI_ADMIN_TOKEN` | – | Enables `/api/v1/admin/tokens`. Unset means no one can create API tokens. |
+| `FI_CHAT_NAME` | `工作软件` | Name of your work-chat app as people know it, e.g. `企业微信`, `飞书`, `钉钉`, `Slack`. Shown next to each person's handle. |
+| `FI_CHAT_URL_TEMPLATE` | – | Link that opens a direct message, with `{handle}` (or `{email}`) in it, e.g. `https://slack.com/app_redirect?channel={handle}`. Unset means the page shows the handle with a copy button and no link. The page never links `javascript:`, `data:`, `vbscript:`, `file:` or `blob:` addresses. |
+| `FI_FEATURE_KEY_PREFIXES` | – | Ticket prefixes that name features in commit messages, comma separated, e.g. `PAY,HR`. Unset means the prefixes of features the project already has. |
 | `FI_GITHUB_WEBHOOK_SECRET` | – | GitHub webhook secret; requests with a matching `X-Hub-Signature-256` need no API token. |
 
 Data lives in two named volumes: `db-data` (PostgreSQL) and `app-data` (Git clones under `/app/data/git`).
@@ -137,3 +140,8 @@ docker compose exec -T db pg_restore -U "${FI_DB_USER:-fi}" -d feature_intellige
 
 The `app-data` volume holds only Git clones and can be rebuilt with a rescan, so backing up the database is enough.
 Database migrations only add; still take a dump before every upgrade.
+
+## Chinese text outside Docker
+
+Run the jar with a UTF-8 locale (`LANG=C.UTF-8`). With the default `POSIX` locale the JVM reads environment variables
+such as `FI_CHAT_NAME=企业微信` as garbled text. The Docker image already uses a UTF-8 locale.

@@ -14,6 +14,7 @@ import tools.jackson.core.type.TypeReference;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -39,12 +40,15 @@ public class FeatureService {
     private final ProjectService projects;
     private final PersonService people;
     private final GitQueries git;
+    private final FeatureProperties properties;
 
-    FeatureService(JdbcClient jdbc, ProjectService projects, PersonService people, GitQueries git) {
+    FeatureService(JdbcClient jdbc, ProjectService projects, PersonService people, GitQueries git,
+                   FeatureProperties properties) {
         this.jdbc = jdbc;
         this.projects = projects;
         this.people = people;
         this.git = git;
+        this.properties = properties;
     }
 
     // ---------------------------------------------------------------- queries
@@ -343,7 +347,88 @@ public class FeatureService {
                     .params(f.id(), b.id()).update();
         }
         linkModulesFromHistory(projectId, repositoryId);
+        linkFromCommitMessages(projectId, repositoryId);
         inferOwners(projectId);
+    }
+
+    /**
+     * Teams that commit straight to develop leave no feature branches, but they do write the ticket in the commit
+     * message ("HR-42 岗位管理：岗位列表接口"). Those commits on the shared branches become the feature's history: the
+     * feature is created when its prefix is known, named after its first commit, and linked to the modules it touched.
+     */
+    private void linkFromCommitMessages(long projectId, long repositoryId) {
+        Set<String> prefixes = new HashSet<>(properties.keyPrefixes());
+        if (prefixes.isEmpty()) {
+            list(projectId).forEach(f -> prefixes.add(f.key().substring(0, f.key().lastIndexOf('-'))));
+        }
+        if (prefixes.isEmpty()) {
+            return;
+        }
+        record Row(String sha, String message, Instant at, Long moduleId, String modulePath, int lines) {
+        }
+        List<Row> rows = jdbc.sql("""
+                        select g.sha, g.message, g.committed_at, c.module_id, m.path,
+                               coalesce(c.lines_added, 0) + coalesce(c.lines_deleted, 0) as lines
+                        from git_commit g
+                        left join commit_module_change c on c.commit_id = g.id
+                        left join code_module m on m.id = c.module_id
+                        where g.repository_id = ? and g.parent_count < 2 and g.message ~ '[A-Z][A-Z0-9]*-[0-9]+'
+                          and not exists (select 1 from branch_exclusive_commit x where x.commit_id = g.id)
+                        order by g.committed_at""")
+                .param(repositoryId)
+                .query((rs, i) -> new Row(rs.getString("sha"), rs.getString("message"), Sql.instant(rs, "committed_at"),
+                        Sql.nullableLong(rs, "module_id"), rs.getString("path"), rs.getInt("lines")))
+                .list();
+        record Key(String featureKey, long moduleId) {
+        }
+        Map<String, String> firstTitle = new LinkedHashMap<>();
+        Map<Key, Set<String>> commits = new HashMap<>();
+        Map<Key, Integer> lines = new HashMap<>();
+        for (Row r : rows) {
+            String title = r.message() == null ? "" : r.message().lines().findFirst().orElse("").strip();
+            var m = KEY.matcher(title);
+            Set<String> keys = new LinkedHashSet<>();
+            while (m.find()) {
+                String key = m.group();
+                if (prefixes.contains(key.substring(0, key.lastIndexOf('-')))) {
+                    keys.add(key);
+                }
+            }
+            for (String key : keys) {
+                firstTitle.putIfAbsent(key, title);
+                if (r.moduleId() != null && !".".equals(r.modulePath())) {
+                    Key k = new Key(key, r.moduleId());
+                    commits.computeIfAbsent(k, x -> new TreeSet<>()).add(r.sha());
+                    lines.merge(k, r.lines(), Integer::sum);
+                }
+            }
+        }
+        firstTitle.forEach((key, title) -> jdbc.sql("""
+                        insert into feature(project_id, feature_key, name, status, source, confirmation_status)
+                        values (?, ?, ?, 'DRAFT', 'COMMIT_MESSAGE', 'INFERRED') on conflict (project_id, feature_key) do nothing""")
+                .params(projectId, key, nameFromCommit(title, key)).update());
+        commits.forEach((k, shas) -> {
+            Feature f = get(projectId, k.featureKey());
+            Map<String, Object> evidence = Map.of("commits", shas.size(), "linesChanged", lines.get(k),
+                    "sampleCommits", shas.stream().limit(5).map(s -> s.substring(0, 10)).toList());
+            jdbc.sql("""
+                            insert into feature_module(feature_id, module_id, source, confirmation_status, evidence)
+                            values (?, ?, 'COMMIT_MESSAGE', 'INFERRED', ?)
+                            on conflict (feature_id, module_id) do update set evidence = excluded.evidence, updated_at = now()
+                            where feature_module.source = 'COMMIT_MESSAGE'""")
+                    .params(f.id(), k.moduleId(), Json.write(evidence)).update();
+        });
+    }
+
+    /** "HR-42 岗位管理：岗位列表接口" → "岗位管理：岗位列表接口"; a conventional prefix such as "feat:" is dropped. */
+    static String nameFromCommit(String title, String key) {
+        String name = title.replace(key, " ").replaceAll("^\\s*(\\[\\s*]|\\(\\s*\\))?\\s*", "")
+                .replaceAll("^(feat|fix|chore|refactor|perf|docs|test|style|build|ci)(\\([^)]*\\))?!?:\\s*", "")
+                .replaceAll("^[\\s:：#\\-_\\[\\]()]+", "").replaceAll("\\s+", " ").strip();
+        if (name.isEmpty()) {
+            return key;
+        }
+        return name.length() > 200 ? name.substring(0, 200) : name;
     }
 
     private Feature discover(long projectId, Branch b) {
@@ -402,6 +487,10 @@ public class FeatureService {
             List<Long> branchIds = jdbc.sql("select branch_id from feature_branch where feature_id = ? and confirmation_status <> 'REJECTED'")
                     .param(f.id()).query(Long.class).list();
             Map<Long, Integer> authors = git.exclusiveCommitsByAuthor(branchIds);
+            if (authors.isEmpty()) {
+                // No feature branch: whoever wrote most of the commits naming the feature on the shared branch.
+                authors = commitMessageAuthors(projectId, f.key());
+            }
             authors.entrySet().stream()
                     .max(Comparator.<Map.Entry<Long, Integer>>comparingInt(Map.Entry::getValue).thenComparing(Map.Entry::getKey, Comparator.reverseOrder()))
                     .ifPresent(top -> jdbc.sql("""
@@ -410,6 +499,22 @@ public class FeatureService {
                                     where id = ?""")
                             .params(top.getKey(), top.getKey(), f.id()).update());
         }
+    }
+
+    private Map<Long, Integer> commitMessageAuthors(long projectId, String key) {
+        Map<Long, Integer> authors = new HashMap<>();
+        jdbc.sql("""
+                        select g.author_person_id, count(*) as n
+                        from git_commit g join code_repository r on r.id = g.repository_id
+                        where r.project_id = ? and g.author_person_id is not null and g.parent_count < 2
+                          and g.message ~ ('(^|[^A-Za-z0-9])' || ? || '([^0-9]|$)')
+                          and not exists (select 1 from branch_exclusive_commit x where x.commit_id = g.id)
+                        group by g.author_person_id""")
+                .params(projectId, key)
+                .query(rs -> {
+                    authors.put(rs.getLong("author_person_id"), rs.getInt("n"));
+                });
+        return authors;
     }
 
     // ---------------------------------------------------------------- helpers
