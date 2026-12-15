@@ -55,7 +55,7 @@ FI_TOKEN=<你的 API token> python3 /tmp/fi-hook.py install --tool claude-code -
 
 ## 不用手工维护
 
-- 服务端定时扫描 develop 等集成分支。
+- 收到 Git webhook 时服务端扫描 develop 等集成分支，也可以调用 `POST /api/v1/projects/{key}/scan` 手动重扫（目前还没有定时扫描）。
 - 分支名里的工单号（`feature/PAY-201-…`）和提交说明里的工单号（`PAY-201 对账管理：对账单列表接口`）都会自动建成 Feature 草稿，
   名字取自提交说明，涉及的模块和负责人从提交里推断。
 - 能识别哪些工单前缀：配置 `FI_FEATURE_KEY_PREFIXES`（例如 `PAY,HR`），不配就用项目里已有 Feature 的前缀。

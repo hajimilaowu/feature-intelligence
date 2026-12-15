@@ -18,7 +18,10 @@ RUN mvn -B -q -Pwith-web -DskipTests package
 
 FROM eclipse-temurin:21-jre
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --create-home fi
+    && useradd --system --create-home fi \
+    && mkdir -p /app/data && chown fi /app/data
+# /app/data must exist and belong to fi: Docker copies this ownership into the new app-data volume,
+# otherwise the volume is root-owned and the app cannot create /app/data/demo or /app/data/git.
 USER fi
 WORKDIR /app
 COPY --from=server /src/server/target/feature-intelligence-server-*.jar app.jar
