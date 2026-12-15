@@ -1,0 +1,27 @@
+name: Wrong person / 找错人了
+description: A lookup returned the wrong person or nobody / 查到的人不对，或者没查到
+labels: [lookup-quality]
+body:
+  - type: input
+    id: question
+    attributes:
+      label: What you asked / 你怎么问的
+      placeholder: "对账管理页面报错了 / GET /api/positions/42 returns 500"
+    validations:
+      required: true
+  - type: textarea
+    id: got
+    attributes:
+      label: Who it returned, and why it gave / 返回了谁，给的理由是什么
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Who it should have been, and why / 应该是谁，为什么
+      description: For example "she wrote that screen last month but only has 2 commits". No real names needed, roles are enough.
+  - type: textarea
+    id: repo
+    attributes:
+      label: About the repository / 仓库情况
+      description: Language, size, branch model (develop / trunk), how ticket keys appear in branches and commits.

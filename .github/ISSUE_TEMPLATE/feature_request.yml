@@ -1,0 +1,15 @@
+name: Idea / 建议
+description: Suggest an improvement / 提一个改进
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem / 想解决什么问题
+      description: Who runs into it and when.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like / 希望怎么做

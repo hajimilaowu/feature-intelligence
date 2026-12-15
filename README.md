@@ -1,93 +1,102 @@
 # Feature Intelligence
 
-AI-native, feature-centric developer workspace — a lightweight system that keeps feature context,
-ownership and cross-feature impact up to date automatically, so developers can focus on their own feature.
+**Find who to message about a feature or a bug, in one question.** Ask from your AI coding tool (`/who` in Claude Code,
+Codex, OpenCode) or from a search box on a web page, and get one person, a backup and their work-chat handle.
+It reads your team's Git history, so nobody has to keep an owner list up to date.
 
-以 Feature 为中心的轻量 AI 研发协作工作台：自动维护项目功能地图、负责人和上下游影响，让开发者上班更省心。
+[简体中文](README.zh-CN.md) · [Try the demo](#try-it-in-one-minute) · [Deploy for your team](docs/DEPLOY.md) ·
+[How lookups work](docs/FIND-OWNER.md)
 
-**Status:** find-the-owner (see [docs/FIND-OWNER.md](docs/FIND-OWNER.md)): anyone can ask who to message about a feature, a screen name, an API, a stack trace or a ticket — from the website's search box, from `/who` or the `find_owner` tool inside Claude Code / Codex / OpenCode, or with `fi-hook.py who` — and gets a person, a backup and their work-chat handle. Before that, phase 4 (OIDC sign-in, GitHub webhook signatures, owner and history lookup, test impact analysis, OpenCode and Pi, deployment guide) on top of phase 3 (change-impact analysis and notifications for merges into integration branches, CI status, Git/CI webhooks, API tokens), phase 2 (AI harness integration for Claude Code and Codex) and phase 1 (Git integration, feature management, project feature map) — see [docs/PHASE-1.md](docs/PHASE-1.md) … [docs/PHASE-4.md](docs/PHASE-4.md).
+![Asking /who in Claude Code returns the person to message, a backup and their chat handles](docs/images/who-demo.svg)
 
-## Quick start
+## Why
 
-```bash
-docker compose up --build        # PostgreSQL + app with a mock financial-trading demo
-open http://localhost:8080
-```
+In a team of fifty or a hundred developers, "who owns this?" is a daily question. `git blame` shows the last person who
+touched a line, CODEOWNERS goes stale, and a tester who finds a bug asks in the group chat and gets passed around.
+Feature Intelligence answers that question from the code itself: who wrote it, who maintains the module, who did the
+ticket. Then you message that person in the chat app your company already uses.
 
-Without Docker (Java 21, Maven, Node 22, PostgreSQL 16):
+## Ask the way you already work
 
-```bash
-./scripts/dev.sh --create-db
-```
-
-All demo data is generated: fictional people, repositories and features. No real company code or financial data.
-
-For a real installation (sign-in, tokens, webhooks, reverse proxy, backups) follow [docs/DEPLOY.md](docs/DEPLOY.md).
-
-## Development
-
-| Part | Build & test | Run |
+| Who | Where | Example |
 | --- | --- | --- |
-| `server/` (Spring Boot 4, Spring Modulith, JDBC, Flyway, JGit) | `mvn -B verify` (embedded PostgreSQL, no Docker needed) | `java -jar target/*.jar --spring.profiles.active=demo` |
-| `web/` (React, Vite, TypeScript) | `npm test && npm run build` | `npm run dev` (proxies `/api` to `:8080`) |
-| `integrations/` (hook adapter, Python 3 stdlib) | `python3 -m unittest discover -s integrations -p 'test_*.py'` | `python3 integrations/fi-hook.py --help` |
+| Developers | Claude Code, Codex, OpenCode: `/who`, or let the agent call the `find_owner` tool | `/who PAY-215` |
+| Developers | Any terminal: `fi-hook.py who`; a stack trace can be piped in | `pbpaste \| python3 ~/.feature-intelligence/fi-hook.py who` |
+| Testers, product, support | The web page opens on a single search box | "the reconciliation screen throws an error" |
 
-Live UI smoke test against a running server: `cd web && FI_SMOKE_URL=http://localhost:8080 npm run smoke`.
+It understands a feature key or name, the words people see on a screen, an API path (`GET /api/positions/42 returns 500`),
+a Java, Kotlin or Python stack trace, a ticket key, and class, file or module names. Each answer says why that person was
+picked (wrote this code, did this ticket, maintains this module) and shows the evidence behind it.
 
-Configuration (environment variables): `FI_DB_URL`, `FI_DB_USER`, `FI_DB_PASSWORD`, `FI_PORT`,
-`FI_GIT_WORKSPACE`, `FI_DEMO_ENABLED`, `FI_DEMO_BOOTSTRAP`, `FI_ADMIN_TOKEN` (enables `/api/v1/admin/tokens`),
-`FI_INGEST_AUTH` (`required` by default; the `demo` profile turns it `off`), `FI_GITHUB_WEBHOOK_SECRET`,
-`FI_LOGIN` (`auto`, `oidc` or `off`), `FI_OIDC_ISSUER`, `FI_OIDC_CLIENT_ID`, `FI_OIDC_CLIENT_SECRET`, `FI_OIDC_EMAIL_CLAIM`,
-`FI_FORWARD_HEADERS`. With Docker Compose put them in `.env` (see [.env.example](.env.example)).
+## No upkeep
+
+- The server scans your integration branch (for example `develop`) whenever a Git webhook arrives, or when you ask it to rescan.
+- Ticket keys in branch names and commit messages (`feature/PAY-201-…`, `PAY-201 reconciliation list API`) become
+  feature drafts automatically, with modules and owners inferred from the commits.
+- Inferred owners are labelled as inferred. When someone confirms or corrects one, the person's word wins.
+- New AI coding sessions start with the branch's feature, its owners and the features that depend on it.
+
+## What it is not
+
+- **Not a ticketing or hand-over tool.** It tells you who to talk to; the conversation happens in your existing chat app.
+- **Not a way for managers to watch developers.** With sign-in on, each person sees only their own AI sessions.
+  The AI-tool plugin sends branch names and edited file paths, never prompts, replies or transcripts.
+- **Not a SaaS.** It runs on your own server and makes no outbound calls except fetching your Git repositories and
+  talking to your identity provider.
+
+## Try it in one minute
+
+```bash
+git clone https://github.com/hajimilaowu/feature-intelligence.git
+cd feature-intelligence
+docker compose up --build
+```
+
+Open <http://localhost:8080> and search for `额度` (limits) or `谁负责 AccountingService` (who owns AccountingService).
+The demo is a fictional financial-trading team: three repositories and eleven made-up developers, no real company code.
+
+The web interface is in Chinese for now. An English interface is the next big item, and help is welcome.
 
 ## Connect an AI coding tool
 
-Run once inside your own clone (Python 3 only, no packages):
+Once per clone (Python 3, no packages):
 
 ```bash
 curl -fsS http://localhost:8080/api/v1/harness/fi-hook.py -o /tmp/fi-hook.py
-FI_TOKEN=<token from your admin> python3 /tmp/fi-hook.py install --tool claude-code --url http://localhost:8080
-# or --tool codex | opencode | pi (OpenCode and Pi get a generated plugin; Pi loads it once you trust the project)
+FI_TOKEN=<token from your admin> python3 /tmp/fi-hook.py install --tool claude-code --url http://localhost:8080 --chat <your chat handle>
+# or --tool codex | opencode | pi
 ```
 
-An admin creates tokens with `curl -X POST -H "X-Admin-Token: $FI_ADMIN_TOKEN" -H 'Content-Type: application/json'
--d '{"name":"zhang.wei laptop"}' http://localhost:8080/api/v1/admin/tokens`. The token is shown once; the server keeps only
-its SHA-256 hash, and the hook stores it in a config file readable only by you.
+Every file the plugin writes is marked, and `uninstall` removes only those. Details: [docs/FIND-OWNER.md](docs/FIND-OWNER.md)
+and [docs/PHASE-2.md](docs/PHASE-2.md).
 
-New sessions then start with the branch's feature, owners and dependents. Only branch metadata and edited file paths are sent;
-prompts, replies and transcripts never leave the machine. Details: [docs/PHASE-2.md](docs/PHASE-2.md).
+## Also included
 
-## Key APIs
+- **Change impact:** when a shared module changes on the integration branch, the owners of features that depend on it
+  get a notification with the reason, and each merged change lists the tests worth running.
+- **Feature map:** features grouped by business domain, with module ownership and dependencies.
+- **Sign-in and access:** OIDC (Keycloak, Okta, Entra ID, Authentik, Dex, GitLab…), API tokens stored only as hashes,
+  signed GitHub webhooks.
 
-| API | Purpose |
-| --- | --- |
-| `GET /api/v1/session` | How people sign in and who is signed in |
-| `GET /api/v1/projects/{key}/me` | The signed-in person in this project, matched by email |
-| `GET /api/v1/projects/{key}/lookup?q=` | Ask who owns, recently changed or depends on a feature, module or file (up to 200 characters) |
-| `POST /api/v1/projects/{key}/lookup` `{q}` | The same for long questions such as a pasted stack trace (up to 8000 characters); the result has `contacts` (who to message, with a backup) and `features` |
-| `POST /api/v1/harness/lookup` `{project?, repository?, question}` | Lookup for AI tools and the `who` command (API token); returns plain `text` plus the full result |
-| `GET /api/v1/contact` | Name of the work-chat app shown on the page (`fi.contact.chat-name`) |
-| `PUT /api/v1/projects/{key}/people/{id}/contact` `{chatHandle}` | Set your own work-chat handle (with sign-in on, only your own) |
-| `GET /api/v1/projects/{key}/lookup/examples` | Example questions built from the project's own classes, modules and features |
-| `GET /api/v1/changes/{eventId}/tests` | Tests to run for a merged change, with reasons and Maven commands |
-| `GET /api/v1/projects/{key}/map` | Feature map grouped by business domain, with module ownership |
-| `GET /api/v1/context/branch?project=&repository=&branch=` | Feature context for a branch (for AI harness hooks) |
-| `POST /api/v1/harness/hooks` | Hook events from Claude Code / Codex / OpenCode / Pi (SessionStart returns the context to inject) |
-| `POST /api/v1/harness/context` | Preview the context a new session would get, without recording |
-| `GET /api/v1/projects/{key}/harness/sessions?feature=&person=` | Recent AI sessions with edited files and modules (with sign-in on, only your own) |
-| `GET /api/v1/harness/fi-hook.py` | Download the local hook adapter |
-| `/api/v1/projects/{key}/features[/{featureKey}]` | Feature CRUD, links, dependencies, baselines |
-| `POST /api/v1/ownership/{id}/confirm` · `/reject` | Confirm or reject an inferred owner |
-| `POST /api/v1/projects/{key}/scan` | Rescan all repositories of a project |
-| `GET /api/v1/projects/{key}/changes?limit=` | Recent changes merged into integration branches, with CI and revert state |
-| `GET /api/v1/projects/{key}/notifications?recipient=&status=` | Change notifications with reasons |
-| `PATCH /api/v1/notifications/{id}` (`If-Match: <version>`) | Move a notification (ignoring needs a reason) |
-| `GET /api/v1/notifications/{id}/history` | Every status change of a notification |
-| `POST /api/v1/webhooks/git` · `/webhooks/ci` | GitHub / GitLab / generic push and CI events (token or GitHub signature required) |
-| `POST·GET·DELETE /api/v1/admin/tokens` | Manage API tokens (`X-Admin-Token`) |
+## Status
+
+Version 0.1, early. CI runs about 160 server, web and plugin tests, and the find-owner flow has been tried on the demo and
+on a sample payments repository ([notes](docs/DOGFOOD.md)). It has not yet run inside a real company. If you try it on your
+team's repositories, an issue saying what worked and what didn't helps more than anything else.
+
+Stack: Java 21, Spring Boot 4 with Spring Modulith, PostgreSQL 16, JGit, React and Vite. One container plus PostgreSQL.
 
 ## Docs
 
-[PRD](docs/PRD.md) · [Architecture](docs/ARCHITECTURE.md) · [Research](docs/RESEARCH.md) ·
-[Risks & MVP](docs/RISKS-AND-MVP.md) · [ADRs](docs/adr) · [Deploy](docs/DEPLOY.md) · [Phase 1](docs/PHASE-1.md) · [Phase 2](docs/PHASE-2.md) ·
-[Phase 3](docs/PHASE-3.md) · [Phase 4](docs/PHASE-4.md)
+[Deploy](docs/DEPLOY.md) · [Find the owner](docs/FIND-OWNER.md) · [Reference: config, build, API](docs/REFERENCE.md) ·
+[Architecture](docs/ARCHITECTURE.md) · [PRD](docs/PRD.md) · [ADRs](docs/adr) · [Risks & MVP](docs/RISKS-AND-MVP.md) ·
+Phases [1](docs/PHASE-1.md) · [2](docs/PHASE-2.md) · [3](docs/PHASE-3.md) · [4](docs/PHASE-4.md)
+
+## Contributing
+
+Issues and pull requests are welcome, in English or Chinese. See [CONTRIBUTING.md](CONTRIBUTING.md).
+For security problems, see [SECURITY.md](SECURITY.md).
+
+## License
+
+[Apache License 2.0](LICENSE)

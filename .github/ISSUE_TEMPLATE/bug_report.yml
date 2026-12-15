@@ -1,0 +1,40 @@
+name: Bug report / 问题反馈
+description: Something does not work as described / 和文档描述不一致
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / 发生了什么
+      description: What you did, what you expected and what you got. Remove names, emails and code you cannot share.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      placeholder: |
+        1. docker compose up --build
+        2. Search for ...
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where / 在哪里
+      options:
+        - Web search page / 网页搜索
+        - Claude Code
+        - Codex
+        - OpenCode
+        - Pi
+        - Terminal (fi-hook.py who)
+        - Server, webhooks or deployment / 服务端、webhook 或部署
+        - Other / 其他
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit / 版本或提交号
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / 日志
+      render: text
