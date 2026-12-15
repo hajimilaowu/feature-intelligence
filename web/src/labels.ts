@@ -92,6 +92,7 @@ export const reasonLabel: Record<string, string> = {
   MODULE_MAINTAINER: '你维护这个模块',
   BRANCH_OVERLAP: '你的分支改了同一模块',
   HANDLED_CHANGE_REVERTED: '你处理过的变更被回滚',
+  YOUR_CHANGE_REVERTED: '你的合入被回滚',
 };
 
 export function changeKindLabel(kind: string, status: string): string {

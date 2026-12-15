@@ -64,6 +64,7 @@ prompts, replies and transcripts never leave the machine. Details: [docs/PHASE-2
 | `GET /api/v1/session` | How people sign in and who is signed in |
 | `GET /api/v1/projects/{key}/me` | The signed-in person in this project, matched by email |
 | `GET /api/v1/projects/{key}/lookup?q=` | Ask who owns, recently changed or depends on a feature, module or file |
+| `GET /api/v1/projects/{key}/lookup/examples` | Example questions built from the project's own classes, modules and features |
 | `GET /api/v1/changes/{eventId}/tests` | Tests to run for a merged change, with reasons and Maven commands |
 | `GET /api/v1/projects/{key}/map` | Feature map grouped by business domain, with module ownership |
 | `GET /api/v1/context/branch?project=&repository=&branch=` | Feature context for a branch (for AI harness hooks) |

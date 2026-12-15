@@ -213,6 +213,7 @@ function defaultHandler(url: string, init?: RequestInit): unknown {
   if (url === '/api/v1/projects/fintrade/notifications?recipient=1') return [notification];
   if (url === '/api/v1/projects/fintrade/notifications') return [notification];
   if (url.startsWith('/api/v1/projects/fintrade/changes')) return [change];
+  if (url === '/api/v1/projects/fintrade/lookup/examples') return ['谁负责 LimitService', '最近谁改了 limit'];
   if (url === '/api/v1/notifications/7' && init?.method === 'PATCH') {
     const body = JSON.parse(String(init.body));
     return { ...notification, status: body.status, note: body.note ?? null, version: 4 };
@@ -386,7 +387,7 @@ describe('App', () => {
 
   it('answers who owns a class with the evidence behind it', async () => {
     const calls = mockFetch((url, init) => {
-      if (url.startsWith('/api/v1/projects/fintrade/lookup'))
+      if (url.startsWith('/api/v1/projects/fintrade/lookup?'))
         return {
           query: '谁负责 LimitService',
           intent: 'OWNER',
@@ -415,6 +416,18 @@ describe('App', () => {
     expect(within(result).getByText('12 次提交，改动 80 行')).toBeInTheDocument();
     expect(within(result).getByText(/Release limit on early termination/)).toBeInTheDocument();
     expect(calls.some((c) => c.url === `/api/v1/projects/fintrade/lookup?q=${encodeURIComponent('谁负责 LimitService')}`)).toBe(true);
+  });
+
+  it('offers example questions taken from the project itself', async () => {
+    const calls = mockFetch(defaultHandler);
+    render(<App />);
+    const box = await screen.findByRole('search');
+    const section = box.closest('section')!;
+    await userEvent.click(await within(section).findByRole('button', { name: '最近谁改了 limit' }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.url === `/api/v1/projects/fintrade/lookup?q=${encodeURIComponent('最近谁改了 limit')}`)).toBe(true),
+    );
+    expect(within(section).queryByRole('button', { name: '谁依赖 FT-006' })).not.toBeInTheDocument();
   });
 
   it('suggests which tests to run for a change, with a command to run them', async () => {

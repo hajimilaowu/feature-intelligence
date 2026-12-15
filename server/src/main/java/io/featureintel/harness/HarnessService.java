@@ -19,6 +19,9 @@ import io.featureintel.project.ProjectService;
 import io.featureintel.shared.BadRequestException;
 import io.featureintel.shared.Confirmation;
 import io.featureintel.shared.Sql;
+import io.featureintel.git.RepositoryScanned;
+import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -146,9 +149,9 @@ public class HarnessService {
         boolean end = req.event().equals("SessionEnd");
         return jdbc.sql("""
                         insert into harness_session(project_id, repository_id, feature_id, person_id, tool, external_session_id,
-                                                    branch_name, stage, model, start_source, ended_at, end_reason)
+                                                    branch_name, stage, model, start_source, ended_at, end_reason, user_email)
                         values (:project, :repo, :feature, :person, :tool, :sid, :branch, :stage, :model, :source,
-                                case when :end then now() end, :reason)
+                                case when :end then now() end, :reason, :email)
                         on conflict (tool, external_session_id) do update set
                             project_id = excluded.project_id,
                             repository_id = excluded.repository_id,
@@ -157,6 +160,7 @@ public class HarnessService {
                             branch_name = excluded.branch_name,
                             stage = excluded.stage,
                             model = coalesce(excluded.model, harness_session.model),
+                            user_email = coalesce(excluded.user_email, harness_session.user_email),
                             start_source = case when :start then excluded.start_source else harness_session.start_source end,
                             last_event_at = now(),
                             ended_at = case when :end then now() when :start then null else harness_session.ended_at end,
@@ -168,7 +172,54 @@ public class HarnessService {
                 .param("branch", branch).param("stage", stage).param("model", trim(req.model(), 100))
                 .param("source", start ? trim(req.source(), 20) : null).param("end", end).param("start", start)
                 .param("reason", end ? trim(req.reason(), 60) : null)
+                .param("email", req.userEmail() == null || req.userEmail().isBlank() ? null
+                        : trim(req.userEmail().trim().toLowerCase(Locale.ROOT), 320))
                 .query(Long.class).single();
+    }
+
+    /**
+     * A developer often opens an AI session before the server knows them or their feature: their first commit and their
+     * branch only arrive with the next scan. Link such sessions once that scan has created the person and the feature,
+     * so they show up under "my AI sessions" and on the feature. Runs after feature linking and ownership.
+     */
+    @EventListener
+    @Order(30)
+    void on(RepositoryScanned event) {
+        linkUnresolvedSessions(event.projectId(), event.repositoryId());
+    }
+
+    @Transactional
+    public int linkUnresolvedSessions(long projectId, long repositoryId) {
+        int linked = 0;
+        CodeRepository repo = git.repository(repositoryId);
+        Project project = projects.getById(projectId);
+        List<String> branches = jdbc.sql("""
+                        select distinct branch_name from harness_session
+                        where repository_id = ? and feature_id is null and branch_name is not null""")
+                .param(repositoryId).query(String.class).list();
+        for (String branch : branches) {
+            BranchContext ctx = contexts.resolve(project.key(), repo.name(), branch);
+            if (ctx.feature() != null) {
+                linked += jdbc.sql("""
+                                update harness_session set feature_id = ?, version = version + 1
+                                where repository_id = ? and branch_name = ? and feature_id is null""")
+                        .params(ctx.feature().feature().id(), repositoryId, branch).update();
+            }
+        }
+        List<String> emails = jdbc.sql("""
+                        select distinct user_email from harness_session
+                        where project_id = ? and person_id is null and user_email is not null""")
+                .param(projectId).query(String.class).list();
+        for (String email : emails) {
+            Optional<Person> person = people.resolveOwnerReference(projectId, email);
+            if (person.isPresent()) {
+                linked += jdbc.sql("""
+                                update harness_session set person_id = ?, version = version + 1
+                                where project_id = ? and user_email = ? and person_id is null""")
+                        .params(person.get().id(), projectId, email).update();
+            }
+        }
+        return linked;
     }
 
     private void recordEdits(long sessionId, CodeRepository repo, HookRequest req) {

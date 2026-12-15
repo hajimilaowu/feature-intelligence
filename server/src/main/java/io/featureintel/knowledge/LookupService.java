@@ -58,12 +58,70 @@ public class LookupService {
     private record Match(Target target, Feature feature, CodeRepository repository, List<CodeModule> modules) {
     }
 
+    /** Exact hits (a feature key, a module or class name) come before partial ones, whatever kind they are. */
+    private record Hits(List<Match> exact, List<Match> partial) {
+    }
+
+    /**
+     * Up to three questions built from this project's own features, modules and classes, so the examples on the page
+     * and in hints always work here.
+     */
+    public List<String> examples(String projectKey) {
+        Project project = projects.getByKey(projectKey);
+        List<String> result = new ArrayList<>();
+        List<CodeModule> modules = git.modules(project.id()).stream().filter(m -> !m.path().equals(".")).toList();
+        Set<String> modulePaths = modules.stream().map(CodeModule::path).collect(Collectors.toSet());
+        exampleClass(git.repositories(project.id()), modulePaths).ifPresent(c -> result.add("谁负责 " + c));
+        modules.stream().map(CodeModule::name).findFirst().ifPresent(m -> result.add("最近谁改了 " + m));
+        List<Feature> all = features.list(project.id());
+        all.stream().filter(f -> !features.detail(f).dependedBy().isEmpty()).findFirst()
+                .or(() -> all.stream().findFirst())
+                .ifPresent(f -> result.add("谁依赖 " + f.key()));
+        return result;
+    }
+
+    private static final Set<String> SOURCE_EXTENSIONS = Set.of("java", "kt", "scala", "go", "py", "ts", "tsx", "js", "cs", "rb");
+
+    /** A main (non-test) source class inside a module, preferring the module with the most such files. */
+    private Optional<String> exampleClass(List<CodeRepository> repositories, Set<String> modulePaths) {
+        Map<String, List<String>> classesByModule = new TreeMap<>();
+        for (CodeRepository repo : repositories) {
+            for (String path : reader.files(repo)) {
+                String fileName = path.substring(path.lastIndexOf('/') + 1);
+                int dot = fileName.lastIndexOf('.');
+                if (dot <= 0 || !SOURCE_EXTENSIONS.contains(fileName.substring(dot + 1)) || looksLikeTest(path, fileName.substring(0, dot))
+                        || !Character.isUpperCase(fileName.charAt(0))) {
+                    continue;
+                }
+                String module = ModuleDetector.moduleFor(path, modulePaths);
+                if (!module.equals(".")) {
+                    classesByModule.computeIfAbsent(module, k -> new ArrayList<>()).add(fileName.substring(0, dot));
+                }
+            }
+        }
+        return classesByModule.values().stream().max(Comparator.comparingInt(List::size))
+                .map(list -> list.stream().sorted().findFirst().orElseThrow());
+    }
+
+    private static boolean looksLikeTest(String path, String baseName) {
+        String lower = path.toLowerCase(Locale.ROOT);
+        return lower.contains("/test/") || lower.contains("/tests/") || lower.startsWith("test/")
+                || baseName.endsWith("Test") || baseName.endsWith("Tests") || baseName.endsWith("IT")
+                || baseName.endsWith("Spec") || baseName.startsWith("Test");
+    }
+
+    private String examplesHint(String projectKey, String lead) {
+        List<String> examples = examples(projectKey);
+        return examples.isEmpty() ? lead + "说一个 Feature 编号、模块名或类名。"
+                : lead + "可以这样问：" + examples.stream().map(e -> "「" + e + "」").collect(Collectors.joining(""));
+    }
+
     public LookupResult lookup(String projectKey, String question) {
         Project project = projects.getByKey(projectKey);
         LookupQuery query = LookupQuery.parse(question);
         if (query.terms().isEmpty()) {
             return new LookupResult(question, query.intent(), null, List.of(), List.of(), List.of(), List.of(),
-                    List.of("说一个 Feature、模块、文件或类名，例如「谁负责 TradeLedgerService」「最近谁改了 limit」「谁依赖 FT-006」"));
+                    List.of(examplesHint(projectKey, "说一个 Feature、模块、文件或类名。")));
         }
 
         List<CodeRepository> repositories = git.repositories(project.id());
@@ -72,16 +130,22 @@ public class LookupService {
         List<Feature> allFeatures = features.list(project.id());
         Map<Long, FeatureDetail> details = new HashMap<>();
 
+        Hits featureHits = matchFeatures(question, query.terms(), allFeatures, modules, details);
+        Hits moduleHits = matchModules(query.terms(), modules);
+        Hits fileHits = matchFiles(query.terms(), repositories, modules);
         List<Match> matches = new ArrayList<>();
-        matches.addAll(matchFeatures(question, query.terms(), allFeatures, modules, details));
-        matches.addAll(matchModules(query.terms(), modules));
-        matches.addAll(matchFiles(query.terms(), repositories, modules));
+        matches.addAll(featureHits.exact());
+        matches.addAll(moduleHits.exact());
+        matches.addAll(fileHits.exact());
+        matches.addAll(featureHits.partial());
+        matches.addAll(moduleHits.partial());
+        matches.addAll(fileHits.partial());
         List<Match> unique = dedupe(matches);
         List<Match> targets = unique.stream().limit(MAX_TARGETS).toList();
 
         if (targets.isEmpty()) {
             return new LookupResult(question, query.intent(), null, List.of(), List.of(), List.of(), List.of(),
-                    List.of("没有找到「" + String.join(" ", query.terms()) + "」。可以试试 Feature 编号（如 FT-003）、模块名（如 trade-ledger）或类名（如 TradeLedgerService）"));
+                    List.of(examplesHint(projectKey, "没有找到「" + String.join(" ", query.terms()) + "」。")));
         }
 
         List<Owner> owners = owners(targets, personById);
@@ -98,27 +162,29 @@ public class LookupService {
 
     // --- matching -------------------------------------------------------------------------------------------------
 
-    private List<Match> matchFeatures(String question, List<String> terms, List<Feature> all, List<CodeModule> modules,
-                                      Map<Long, FeatureDetail> details) {
+    private Hits matchFeatures(String question, List<String> terms, List<Feature> all, List<CodeModule> modules,
+                               Map<Long, FeatureDetail> details) {
         Map<Long, CodeModule> moduleById = modules.stream().collect(Collectors.toMap(CodeModule::id, m -> m));
-        List<Match> result = new ArrayList<>();
+        List<Match> exact = new ArrayList<>();
+        List<Match> partial = new ArrayList<>();
         for (Feature f : all) {
-            boolean hit = terms.stream().anyMatch(t -> t.equalsIgnoreCase(f.key())
-                    || (t.length() >= 2 && f.name().contains(t)))
+            boolean isExact = terms.stream().anyMatch(t -> t.equalsIgnoreCase(f.key()) || t.equalsIgnoreCase(f.name()))
                     || (f.name().length() >= 2 && question.contains(f.name()));
+            boolean hit = isExact || terms.stream().anyMatch(t -> t.length() >= 2
+                    && f.name().toLowerCase(Locale.ROOT).contains(t.toLowerCase(Locale.ROOT)));
             if (!hit) {
                 continue;
             }
             FeatureDetail d = details.computeIfAbsent(f.id(), id -> features.detail(f));
             List<CodeModule> mods = d.modules().stream().filter(m -> m.confirmation() != Confirmation.REJECTED)
                     .map(m -> moduleById.get(m.moduleId())).filter(Objects::nonNull).toList();
-            result.add(new Match(new Target(TargetKind.FEATURE, f.key() + " " + f.name(), f.key(), null, null,
+            (isExact ? exact : partial).add(new Match(new Target(TargetKind.FEATURE, f.key() + " " + f.name(), f.key(), null, null,
                     mods.stream().map(CodeModule::qualifiedName).toList()), f, null, mods));
         }
-        return result;
+        return new Hits(exact, partial);
     }
 
-    private List<Match> matchModules(List<String> terms, List<CodeModule> modules) {
+    private Hits matchModules(List<String> terms, List<CodeModule> modules) {
         List<Match> exact = new ArrayList<>();
         List<Match> partial = new ArrayList<>();
         for (CodeModule m : modules) {
@@ -132,11 +198,10 @@ public class LookupService {
                 (isExact ? exact : partial).add(match);
             }
         }
-        exact.addAll(partial);
-        return exact;
+        return new Hits(exact, partial);
     }
 
-    private List<Match> matchFiles(List<String> terms, List<CodeRepository> repositories, List<CodeModule> modules) {
+    private Hits matchFiles(List<String> terms, List<CodeRepository> repositories, List<CodeModule> modules) {
         Map<Long, List<CodeModule>> modulesByRepo = modules.stream().collect(Collectors.groupingBy(CodeModule::repositoryId));
         List<Match> exact = new ArrayList<>();
         List<Match> partial = new ArrayList<>();
@@ -160,8 +225,8 @@ public class LookupService {
                 (isExact ? exact : partial).add(match);
             }
         }
-        exact.addAll(partial);
-        return exact.stream().limit(MAX_FILES).toList();
+        List<Match> limitedExact = exact.stream().limit(MAX_FILES).toList();
+        return new Hits(limitedExact, partial.stream().limit(Math.max(0, MAX_FILES - limitedExact.size())).toList());
     }
 
     private static List<Match> dedupe(List<Match> matches) {

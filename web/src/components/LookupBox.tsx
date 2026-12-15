@@ -1,9 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import type { LookupResult } from '../types';
 import { confirmationLabel, dependentRelationLabel, evidenceLines, lookupRoleLabel, shortTime } from '../labels';
-
-const EXAMPLES = ['谁负责 TradeLedgerService', '最近谁改了 limit', '谁依赖 FT-006'];
 
 /** Ask who owns, who changed or what depends on a feature, module, file or class; every answer shows its evidence. */
 export function LookupBox({ project }: { project: string }) {
@@ -11,6 +9,20 @@ export function LookupBox({ project }: { project: string }) {
   const [result, setResult] = useState<LookupResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Examples come from this project's own features, modules and classes, so each one gives an answer here.
+  const [examples, setExamples] = useState<string[]>([]);
+
+  useEffect(() => {
+    let live = true;
+    setExamples([]);
+    api
+      .lookupExamples(project)
+      .then((xs) => live && setExamples(Array.isArray(xs) ? xs : []))
+      .catch(() => live && setExamples([]));
+    return () => {
+      live = false;
+    };
+  }, [project]);
 
   const ask = (question: string) => {
     const text = question.trim();
@@ -49,10 +61,10 @@ export function LookupBox({ project }: { project: string }) {
           </button>
         )}
       </form>
-      {!result && (
+      {!result && examples.length > 0 && (
         <p className="muted examples">
           例如：
-          {EXAMPLES.map((x) => (
+          {examples.map((x) => (
             <button key={x} type="button" className="link" onClick={() => ask(x)}>
               {x}
             </button>

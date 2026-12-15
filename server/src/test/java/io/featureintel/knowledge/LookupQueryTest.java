@@ -17,6 +17,13 @@ class LookupQueryTest {
     }
 
     @Test
+    void askingWhoBuiltSomethingIsAnOwnerQuestion() {
+        assertThat(LookupQuery.parse("PAY-103 是谁做的")).isEqualTo(new LookupQuery(Intent.OWNER, java.util.List.of("PAY-103")));
+        assertThat(LookupQuery.parse("FxQuoteService 谁写的？")).isEqualTo(new LookupQuery(Intent.OWNER, java.util.List.of("FxQuoteService")));
+        assertThat(LookupQuery.parse("谁在做 fees")).isEqualTo(new LookupQuery(Intent.OWNER, java.util.List.of("fees")));
+    }
+
+    @Test
     void withoutAQuestionWordItIsAnOverview() {
         assertThat(LookupQuery.parse("RuleEngine.java.")).isEqualTo(new LookupQuery(Intent.OVERVIEW, java.util.List.of("RuleEngine.java")));
         assertThat(LookupQuery.parse("download").intent()).isEqualTo(Intent.OVERVIEW);

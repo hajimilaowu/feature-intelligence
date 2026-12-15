@@ -137,6 +137,10 @@ public class ImpactService {
         String originalTitle = jdbc.sql("""
                         select ic.title from impact_event e join integration_change ic on ic.id = e.change_id where e.id = ?""")
                 .param(originalEventId).query(String.class).single();
+        Long originalAuthor = jdbc.sql("""
+                        select ic.author_person_id from impact_event e join integration_change ic on ic.id = e.change_id
+                        where e.id = ?""")
+                .param(originalEventId).query(Long.class).optional().orElse(null);
         for (NotificationService.Snapshot n : notifications.ofEvent(originalEventId)) {
             if (n.status().open()) {
                 notifications.closeBySystem(n.id(), "原变更已被回滚（" + shortSha + "），不需要再处理");
@@ -146,6 +150,16 @@ public class ImpactService {
                         "你已经处理过的变更「" + originalTitle + "」被回滚了。如果你为它改过代码或配置，看看是否也需要撤回"
                                 + (n.note() == null || n.note().isBlank() ? "" : "（你当时的处理说明：" + n.note() + "）"))));
             }
+        }
+        // The author never gets notifications about their own change, so nobody would tell them it was taken out.
+        if (originalAuthor != null && !originalAuthor.equals(c.authorPersonId())) {
+            String reverter = c.authorPersonId() == null ? "其他人" : jdbc.sql("select display_name from person where id = ?")
+                    .param(c.authorPersonId()).query(String.class).optional().orElse("其他人");
+            notifications.create(c.projectId(), eventId, originalAuthor, List.of(new ImpactReason(
+                    "YOUR_CHANGE_REVERTED", feature == null ? null : feature.key(), feature == null ? null : feature.name(),
+                    modulePaths, List.of(), null, null,
+                    "你合入的「" + originalTitle + "」被 " + reverter + " 回滚了（" + shortSha + "）。"
+                            + "看看回滚说明，需要的话修好后重新合入")));
         }
     }
 
