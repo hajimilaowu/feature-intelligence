@@ -13,7 +13,7 @@ Configuration, build commands and the HTTP API. For a real installation start wi
 Live UI smoke test against a running server: `cd web && FI_SMOKE_URL=http://localhost:8080 npm run smoke`.
 
 Configuration (environment variables): `FI_DB_URL`, `FI_DB_USER`, `FI_DB_PASSWORD`, `FI_PORT`,
-`FI_GIT_WORKSPACE`, `FI_DEMO_ENABLED`, `FI_DEMO_BOOTSTRAP`, `FI_ADMIN_TOKEN` (enables `/api/v1/admin/tokens`),
+`FI_GIT_WORKSPACE`, `FI_SCAN_INTERVAL` (default `10m`, `0` turns scheduled scanning off), `FI_DEMO_ENABLED`, `FI_DEMO_BOOTSTRAP`, `FI_ADMIN_TOKEN` (enables `/api/v1/admin/tokens`),
 `FI_INGEST_AUTH` (`required` by default; the `demo` profile turns it `off`), `FI_GITHUB_WEBHOOK_SECRET`,
 `FI_LOGIN` (`auto`, `oidc` or `off`), `FI_OIDC_ISSUER`, `FI_OIDC_CLIENT_ID`, `FI_OIDC_CLIENT_SECRET`, `FI_OIDC_EMAIL_CLAIM`,
 `FI_FORWARD_HEADERS`. Work-chat and feature-key settings (`FI_CHAT_NAME`, `FI_CHAT_URL_TEMPLATE`, `FI_FEATURE_KEY_PREFIXES`) are described in [DEPLOY.md](DEPLOY.md). With Docker Compose put them in `.env` (see [.env.example](../.env.example)).

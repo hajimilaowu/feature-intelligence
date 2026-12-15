@@ -32,6 +32,7 @@ openssl rand -hex 32     # use the output for FI_ADMIN_TOKEN, run again for FI_G
 | `FI_CHAT_NAME` | `工作软件` | Name of your work-chat app as people know it, e.g. `企业微信`, `飞书`, `钉钉`, `Slack`. Shown next to each person's handle. |
 | `FI_CHAT_URL_TEMPLATE` | – | Link that opens a direct message, with `{handle}` (or `{email}`) in it, e.g. `https://slack.com/app_redirect?channel={handle}`. Unset means the page shows the handle with a copy button and no link. The page never links `javascript:`, `data:`, `vbscript:`, `file:` or `blob:` addresses. |
 | `FI_FEATURE_KEY_PREFIXES` | – | Ticket prefixes that name features in commit messages, comma separated, e.g. `PAY,HR`. Unset means the prefixes of features the project already has. |
+| `FI_SCAN_INTERVAL` | `10m` | How often every repository is rescanned, e.g. `5m` or `1h`. Repositories a webhook scanned within the interval are skipped. `0` turns scheduled scanning off. |
 | `FI_GITHUB_WEBHOOK_SECRET` | – | GitHub webhook secret; requests with a matching `X-Hub-Signature-256` need no API token. |
 
 Data lives in two named volumes: `db-data` (PostgreSQL) and `app-data` (Git clones under `/app/data/git`).
@@ -99,7 +100,8 @@ FI_TOKEN=<token> python3 ~/fi-hook.py install --tool claude-code --url https://<
 - OpenCode: a plugin is written to `.opencode/plugins/`; restart OpenCode.
 - Pi: an extension is written to `.pi/extensions/`; Pi loads it after you trust the project.
 
-Webhooks, so merges into integration branches create notifications:
+Webhooks are optional, because the server rescans every repository every `FI_SCAN_INTERVAL`. They make merges into
+integration branches show up and create notifications right away:
 
 - **GitHub**: Payload URL `https://<your host>/api/v1/webhooks/git`, content type `application/json`, secret =
   `FI_GITHUB_WEBHOOK_SECRET`, event "Pushes". A second webhook to `/api/v1/webhooks/ci` with the same secret and

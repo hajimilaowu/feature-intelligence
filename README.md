@@ -30,7 +30,7 @@ picked (wrote this code, did this ticket, maintains this module) and shows the e
 
 ## No upkeep
 
-- The server scans your integration branch (for example `develop`) whenever a Git webhook arrives, or when you ask it to rescan.
+- The server rescans your integration branch (for example `develop`) every 10 minutes, right away when a Git webhook arrives, and whenever you ask it to.
 - Ticket keys in branch names and commit messages (`feature/PAY-201-…`, `PAY-201 reconciliation list API`) become
   feature drafts automatically, with modules and owners inferred from the commits.
 - Inferred owners are labelled as inferred. When someone confirms or corrects one, the person's word wins.
