@@ -39,6 +39,14 @@ class RepositoryLocatorTest {
     }
 
     @Test
+    void aWindowsCloneIsFoundByItsFolderName() {
+        var ledger = repo(1, 1, "ledger", "/repos/ledger", "/app/data/git/1");
+        assertThat(RepositoryLocator.locate(List.of(ledger), new HookRequest.Repo("E:\\own\\ledger", null, "main", null)))
+                .containsExactly(ledger);
+        assertThat(RepositoryLocator.folderName("E:/own/ledger/")).isEqualTo("ledger");
+    }
+
+    @Test
     void sameDirectoryNameInTwoProjectsIsNotGuessed() {
         var a = repo(1, 1, "ledger", "/srv/a/ledger", "/srv/a/ledger");
         var b = repo(2, 2, "ledger", "/srv/b/ledger", "/srv/b/ledger");

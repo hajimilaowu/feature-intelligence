@@ -51,6 +51,8 @@ docker compose up --build
 打开 <http://localhost:8080>，搜 `额度` 或者 `谁负责 AccountingService`。
 演示数据是一个虚构的金融交易研发团队：3 个仓库、11 位虚构开发者，没有任何真实公司的代码。
 
+想在自己电脑上接入自己的仓库试用（Windows）：见 [docs/LOCAL-WINDOWS.md](docs/LOCAL-WINDOWS.md)。
+
 ## 接入 AI 编程工具
 
 在自己的代码目录里装一次（只需要 Python 3，不用装包）：
