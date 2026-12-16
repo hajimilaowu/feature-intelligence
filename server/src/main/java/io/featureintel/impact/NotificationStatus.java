@@ -14,7 +14,7 @@ public enum NotificationStatus {
         };
     }
 
-    boolean open() {
+    public boolean open() {
         return this == PENDING || this == IN_PROGRESS;
     }
 }

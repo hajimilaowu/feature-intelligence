@@ -74,6 +74,28 @@ class HarnessController {
     }
 
     /**
+     * "What do I need to follow up on?" from an AI tool or the command line: the caller's open impact notifications.
+     * The caller is the person whose git email the local adapter sends, like for hook events.
+     */
+    record ImpactsRequest(String project, HookRequest.Repo repository, String userEmail, String status, String note) {
+    }
+
+    @PostMapping("/harness/impacts")
+    HarnessService.ImpactsAnswer impacts(@RequestBody ImpactsRequest request) {
+        return harness.impacts(request.project(), request.repository(), request.userEmail());
+    }
+
+    /** Moves one of the caller's own notifications; kept in its history as done from an AI tool. */
+    @PostMapping("/harness/impacts/{id}")
+    HarnessService.ImpactsAnswer updateImpact(@PathVariable long id, @RequestBody ImpactsRequest request) {
+        if (request.note() != null && request.note().length() > 2000) {
+            throw new BadRequestException("note is longer than 2000 characters");
+        }
+        return harness.updateImpact(request.project(), request.repository(), request.userEmail(), id, request.status(),
+                request.note());
+    }
+
+    /**
      * AI sessions are a developer's own working history. With sign-in on, each person sees only their own, so the
      * product never becomes a way to watch how others work.
      */

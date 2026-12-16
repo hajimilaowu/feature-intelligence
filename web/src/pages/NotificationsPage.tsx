@@ -192,6 +192,7 @@ function NotificationCard({ notification: n, me, canAct, showRecipient, onMoved,
           {history.map((t, i) => (
             <li key={i}>
               {shortTime(t.at)} {t.actor === 'SYSTEM' ? '系统' : (t.actorPerson?.name ?? '有人')}
+              {t.actor === 'AI' && '（在 AI 编程工具里）'}
               {t.from ? ` 把状态从「${notificationStatusLabel[t.from]}」改为「${notificationStatusLabel[t.to]}」` : ' 创建了通知'}
               {t.note && <span className="muted">：{t.note}</span>}
             </li>

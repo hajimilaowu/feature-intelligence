@@ -11,6 +11,7 @@ import java.util.Map;
 final class ContextRenderer {
 
     static final int MAX_CHARS = 6000;
+    static final int MAX_IMPACT_CHARS = 2500;
     private static final int MAX_ITEMS = 12;
 
     /** Resolved people and module maintainers the renderer needs, looked up by the caller. */
@@ -20,7 +21,7 @@ final class ContextRenderer {
     private ContextRenderer() {
     }
 
-    static String render(BranchContext ctx, List<String> integrationBranches, Lookups lookups) {
+    private static String body(BranchContext ctx, List<String> integrationBranches, Lookups lookups) {
         StringBuilder out = new StringBuilder();
         out.append("## Feature Intelligence 上下文\n\n");
         String integration = String.join("、", integrationBranches);
@@ -29,7 +30,7 @@ final class ContextRenderer {
         if (ctx.stage() == BranchContext.Stage.SHARED) {
             out.append("这是共享分支（").append(kindLabel(ctx.kind())).append("），提交会影响项目里的所有人。")
                     .append("如果要开发新功能，建议先建个人分支，例如 `feature/FT-123-简短说明`。\n");
-            return cap(out);
+            return out.toString();
         }
 
         out.append("这是个人分支：在合入集成分支（").append(integration)
@@ -44,7 +45,7 @@ final class ContextRenderer {
                 out.append("\n当前分支还没有关联 Feature。把分支命名为 `feature/<编号>-<说明>`（例如 `feature/FT-123-limit-check`），")
                         .append("系统就能自动关联功能地图。\n");
             }
-            return cap(out);
+            return out.toString();
         }
 
         var f = detail.feature();
@@ -104,7 +105,7 @@ final class ContextRenderer {
             detail.dependedBy().stream().limit(MAX_ITEMS).forEach(d -> out.append("- ").append(d.featureKey()).append(" ")
                     .append(d.featureName()).append(owner(lookups, d.featureKey())).append("\n"));
         }
-        return cap(out);
+        return out.toString();
     }
 
     private static String owner(Lookups lookups, String featureKey) {
@@ -112,9 +113,21 @@ final class ContextRenderer {
         return name == null ? "" : "（负责人 " + name + "）";
     }
 
-    private static String cap(StringBuilder out) {
-        String s = out.toString();
-        return s.length() <= MAX_CHARS ? s : s.substring(0, MAX_CHARS - 1) + "…";
+    static String render(BranchContext ctx, List<String> integrationBranches, Lookups lookups) {
+        return render(ctx, integrationBranches, lookups, "");
+    }
+
+    /**
+     * The feature context followed by the developer's open impact notifications. The notifications are what the
+     * developer must act on, so they always fit: the feature context is shortened first.
+     */
+    static String render(BranchContext ctx, List<String> integrationBranches, Lookups lookups, String impacts) {
+        String tail = impacts == null || impacts.isBlank() ? "" : "\n" + cap(impacts, MAX_IMPACT_CHARS);
+        return cap(body(ctx, integrationBranches, lookups), MAX_CHARS - tail.length()) + tail;
+    }
+
+    private static String cap(String s, int max) {
+        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
     }
 
     private static String oneLine(String s) {

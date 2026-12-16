@@ -15,8 +15,14 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'notifications', label: '变更通知中心' },
 ];
 
+/** Links from chat-bot pushes open a tab directly, e.g. /?tab=notifications. */
+function initialTab(): Tab {
+  const requested = new URLSearchParams(window.location.search).get('tab');
+  return TABS.some((t) => t.id === requested) ? (requested as Tab) : 'find';
+}
+
 export default function App() {
-  const [tab, setTab] = useState<Tab>('find');
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [project, setProject] = useState<string | null>(null);
   const [map, setMap] = useState<FeatureMap | null>(null);

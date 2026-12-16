@@ -18,8 +18,15 @@ Find who to message about something, from any terminal or inside the AI tool:
     python3 fi-hook.py who GET /api/positions/42   # an API path
     pbpaste | python3 fi-hook.py who               # a pasted stack trace
 
-``install`` also makes this available inside the AI tool: an MCP tool ``find_owner`` and a ``/who`` command for
-Claude Code, Codex and OpenCode (``--no-agent-tools`` skips that). ``--chat <handle>`` saves your own work-chat
+See and follow up on changes others merged that affect you (impact notifications):
+
+    python3 fi-hook.py impacts                                   # what still needs you
+    python3 fi-hook.py impacts --set 12 resolved --note "adapted the rounding call"
+    python3 fi-hook.py impacts --set 13 ignored --note "only touches the report job"
+
+``install`` also makes these available inside the AI tool: the MCP tools ``find_owner``, ``list_impacts`` and
+``update_impact``, and the ``/who`` and ``/impacts`` commands for Claude Code, Codex and OpenCode
+(``--no-agent-tools`` skips that). New AI sessions also start with your open impact notifications in their context. ``--chat <handle>`` saves your own work-chat
 handle, so colleagues who look you up see how to message you.
 
 Other commands:
@@ -52,7 +59,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 HOME_DIR = Path(os.environ.get("FI_HOME", Path.home() / ".feature-intelligence"))
 CONFIG_NAME = "feature-intelligence.json"
 MARKER = "fi-hook.py"
@@ -549,7 +556,7 @@ def fetch_context(cwd: str, config: dict) -> str | None:
     try:
         response = post(config["url"], "/api/v1/harness/context",
                         {"tool": "cli", "event": "Preview", "sessionId": "preview", "project": config.get("project"),
-                         "repository": repo}, 5, config.get("token"))
+                         "repository": repo, "userEmail": git(cwd, "config", "user.email")}, 5, config.get("token"))
     except urllib.error.HTTPError as e:
         if e.code == 401:
             return ("The server needs an API token. Ask your Feature Intelligence administrator for one and run "
@@ -620,6 +627,91 @@ def lookup(question: str, cwd: str) -> tuple[bool, str]:
     return True, response.get("text") or "没有找到。"
 
 
+LIST_IMPACTS_TOOL = {
+    "name": "list_impacts",
+    "title": "需要我跟进的上游变更 / Impacts to follow up",
+    "description": (
+        "List changes other people merged into the integration branch (e.g. develop) that affect the current developer: "
+        "their features, modules or branches. Each item has an id, what changed and who changed it, and why it matters "
+        "to this developer, with evidence. Use it when the developer asks what changed upstream, what they need to "
+        "follow up on, or before changing code in a module that others recently changed."),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "directory": {"type": "string",
+                          "description": "Absolute path of the repository. Optional; defaults to the directory the tool "
+                                         "runs in."},
+        },
+    },
+}
+
+UPDATE_IMPACT_TOOL = {
+    "name": "update_impact",
+    "title": "更新影响通知状态 / Update an impact notification",
+    "description": (
+        "Move one of the developer's own impact notifications (ids from list_impacts or the session context) to "
+        "IN_PROGRESS, RESOLVED, IGNORED, or back to PENDING. Only call it after the developer agreed. RESOLVED needs a "
+        "note saying how the code was adapted; IGNORED needs a note saying why it is safe to ignore. The note is "
+        "shown to the team in the notification history."),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "id": {"type": "integer", "description": "Notification id, e.g. 12 for #12."},
+            "status": {"type": "string", "enum": ["IN_PROGRESS", "RESOLVED", "IGNORED", "PENDING"]},
+            "note": {"type": "string", "description": "How it was handled, or why it is ignored. One or two sentences."},
+            "directory": {"type": "string", "description": "Absolute path of the repository. Optional."},
+        },
+        "required": ["id", "status"],
+    },
+}
+
+
+def server_call(cwd: str, path: str, payload: dict) -> tuple[bool, str]:
+    """POSTs to the server and returns (ok, text to show)."""
+    config = load_config(cwd)
+    if not config.get("url"):
+        return False, ("Feature Intelligence is not set up here. Run: fi-hook.py install --tool <tool> --url <server> "
+                       "inside a repository, or set FI_URL.")
+    body = {"project": config.get("project"), "repository": repo_info(cwd), **payload}
+    try:
+        response = post(config["url"], path, body, float(config.get("lookupTimeoutSeconds", 15)), config.get("token"))
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            return False, "服务器需要 API token：请向 Feature Intelligence 管理员要一个，然后用 FI_TOKEN=<token> 重新运行 install。"
+        try:
+            detail = json.loads(e.read().decode("utf-8")).get("detail")
+        except (ValueError, OSError, AttributeError):
+            detail = None
+        return False, detail or f"{config['url']} 返回了 {e.code}"
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        return False, f"连不上 {config['url']}：{e}"
+    return True, response.get("text") or ""
+
+
+def list_impacts(cwd: str) -> tuple[bool, str]:
+    return server_call(cwd, "/api/v1/harness/impacts", {"userEmail": git(cwd, "config", "user.email")})
+
+
+def update_impact(cwd: str, notification_id: int, status: str, note: str | None) -> tuple[bool, str]:
+    return server_call(cwd, f"/api/v1/harness/impacts/{int(notification_id)}",
+                       {"userEmail": git(cwd, "config", "user.email"), "status": status, "note": note})
+
+
+def cmd_impacts(args: argparse.Namespace) -> int:
+    cwd = os.getcwd()
+    if args.set:
+        notification_id, status = args.set
+        if not notification_id.lstrip("#").isdigit():
+            print("用法：fi-hook.py impacts --set <编号> <in_progress|resolved|ignored|pending> --note <说明>",
+                  file=sys.stderr)
+            return 1
+        ok, text = update_impact(cwd, int(notification_id.lstrip("#")), status, args.note)
+    else:
+        ok, text = list_impacts(cwd)
+    print(text, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
+
+
 def cmd_who(args: argparse.Namespace) -> int:
     question = " ".join(args.question).strip()
     if not question and not sys.stdin.isatty():
@@ -647,15 +739,27 @@ def mcp_response(message: dict, cwd: str) -> dict | None:
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": [FIND_OWNER_TOOL]}
+        result = {"tools": [FIND_OWNER_TOOL, LIST_IMPACTS_TOOL, UPDATE_IMPACT_TOOL]}
     elif method == "tools/call":
         arguments = params.get("arguments") or {}
-        if params.get("name") != FIND_OWNER_TOOL["name"]:
-            return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": "Unknown tool"}}
-        question = str(arguments.get("question") or "").strip()
+        name = params.get("name")
         directory = arguments.get("directory")
         where = directory if isinstance(directory, str) and os.path.isdir(directory) else cwd
-        ok, text = lookup(question, where) if question else (False, "question is empty")
+        if name == FIND_OWNER_TOOL["name"]:
+            question = str(arguments.get("question") or "").strip()
+            ok, text = lookup(question, where) if question else (False, "question is empty")
+        elif name == LIST_IMPACTS_TOOL["name"]:
+            ok, text = list_impacts(where)
+        elif name == UPDATE_IMPACT_TOOL["name"]:
+            raw_id = str(arguments.get("id", "")).lstrip("#")
+            status = str(arguments.get("status") or "").strip()
+            note = arguments.get("note")
+            if not raw_id.isdigit() or not status:
+                ok, text = False, "id and status are required"
+            else:
+                ok, text = update_impact(where, int(raw_id), status, note if isinstance(note, str) else None)
+        else:
+            return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": "Unknown tool"}}
         result = {"content": [{"type": "text", "text": text}], "isError": not ok}
     else:
         return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
@@ -701,6 +805,28 @@ Pass that text as `question`, and this repository's absolute path as `directory`
 including the person's work-chat handle and email. Do not message anyone yourself. If the tool is not available, run
 `__PYTHON__ __SCRIPT__ who` with the text on standard input (for example with a quoted heredoc) and show its output.
 """
+
+
+IMPACTS_PROMPT = """\
+---
+description: 需要我跟进的上游变更：别人合入的改动对我的影响
+argument-hint: [可选：要处理的编号和打算怎么处理]
+---
+<!-- generated by fi-hook.py; edit freely, `fi-hook.py uninstall` removes it only while this line is here -->
+Use the `list_impacts` tool from the feature-intelligence MCP server (pass this repository's absolute path as
+`directory`) and show the developer what still needs them, grouped by how urgent it looks.
+
+$ARGUMENTS
+
+For each item, say in one sentence whether the current code on this branch is likely affected, after reading the
+changed files it names. Do not change any code or any notification status until the developer says so. When they decide,
+use `update_impact` with IN_PROGRESS, RESOLVED (note: how it was adapted) or IGNORED (note: why it is safe). If the tools
+are not available, run `__PYTHON__ __SCRIPT__ impacts` and show its output.
+"""
+
+
+def impacts_prompt(script: Path) -> str:
+    return IMPACTS_PROMPT.replace("__PYTHON__", sys.executable).replace("__SCRIPT__", str(script))
 
 
 def who_prompt(script: Path) -> str:
@@ -769,6 +895,9 @@ def install_agent_tools(tool: str, root: Path, gdir: Path, script: Path) -> list
         if write_ours(root / ".claude" / "commands" / "who.md", who_prompt(script)):
             exclude_locally(gdir, ".claude/commands/who.md")
             done.append("Added the /who command for Claude Code.")
+        if write_ours(root / ".claude" / "commands" / "impacts.md", impacts_prompt(script)):
+            exclude_locally(gdir, ".claude/commands/impacts.md")
+            done.append("Added the /impacts command for Claude Code.")
     elif tool == "codex":
         config = codex_home() / "config.toml"
         text = config.read_text(encoding="utf-8") if config.exists() else ""
@@ -786,6 +915,8 @@ def install_agent_tools(tool: str, root: Path, gdir: Path, script: Path) -> list
             done.append(f"Added the find_owner MCP tool to {config}.")
         if write_ours(codex_home() / "prompts" / "who.md", who_prompt(script)):
             done.append("Added the /prompts:who command for Codex.")
+        if write_ours(codex_home() / "prompts" / "impacts.md", impacts_prompt(script)):
+            done.append("Added the /prompts:impacts command for Codex.")
     elif tool == "opencode":
         config = opencode_config()
         try:
@@ -803,8 +934,12 @@ def install_agent_tools(tool: str, root: Path, gdir: Path, script: Path) -> list
         if write_ours(root / ".opencode" / "command" / "who.md", who_prompt(script)):
             exclude_locally(gdir, ".opencode/command/who.md")
             done.append("Added the /who command for OpenCode.")
+        if write_ours(root / ".opencode" / "command" / "impacts.md", impacts_prompt(script)):
+            exclude_locally(gdir, ".opencode/command/impacts.md")
+            done.append("Added the /impacts command for OpenCode.")
     else:
         done.append(f"In pi, ask it to run: {sys.executable} {script} who <question>")
+        done.append(f"  and, for changes that affect you: {sys.executable} {script} impacts")
     return done
 
 
@@ -822,6 +957,8 @@ def uninstall_agent_tools(tool: str, root: Path) -> list[str]:
                 done.append("Removed the find_owner tool from .mcp.json.")
         if remove_ours(root / ".claude" / "commands" / "who.md"):
             done.append("Removed the /who command.")
+        if remove_ours(root / ".claude" / "commands" / "impacts.md"):
+            done.append("Removed the /impacts command.")
     elif tool == "codex":
         config = codex_home() / "config.toml"
         text = config.read_text(encoding="utf-8") if config.exists() else ""
@@ -832,6 +969,8 @@ def uninstall_agent_tools(tool: str, root: Path) -> list[str]:
             done.append(f"Removed the find_owner MCP tool from {config}.")
         if remove_ours(codex_home() / "prompts" / "who.md"):
             done.append("Removed the /prompts:who command.")
+        if remove_ours(codex_home() / "prompts" / "impacts.md"):
+            done.append("Removed the /prompts:impacts command.")
     elif tool == "opencode":
         config = opencode_config()
         try:
@@ -843,6 +982,8 @@ def uninstall_agent_tools(tool: str, root: Path) -> list[str]:
             done.append(f"Removed the find_owner MCP tool from {config}.")
         if remove_ours(root / ".opencode" / "command" / "who.md"):
             done.append("Removed the /who command.")
+        if remove_ours(root / ".opencode" / "command" / "impacts.md"):
+            done.append("Removed the /impacts command.")
     return done
 
 
@@ -864,7 +1005,11 @@ def main(argv: list[str]) -> int:
     sub.add_parser("context", help="print the context a new session on this branch would get")
     who = sub.add_parser("who", help="find who to message about a feature, class, API path, ticket or stack trace")
     who.add_argument("question", nargs="*", help="what to look up; reads standard input when empty")
-    sub.add_parser("mcp", help="run the MCP server that gives AI tools the find_owner tool")
+    impacts = sub.add_parser("impacts", help="list changes others merged that affect you, or update one")
+    impacts.add_argument("--set", nargs=2, metavar=("ID", "STATUS"),
+                         help="move notification ID to in_progress, resolved, ignored or pending")
+    impacts.add_argument("--note", help="how it was handled (needed for resolved and ignored)")
+    sub.add_parser("mcp", help="run the MCP server that gives AI tools the find_owner and impact tools")
     sub.add_parser("version")
     args = parser.parse_args(argv)
 
@@ -885,6 +1030,8 @@ def main(argv: list[str]) -> int:
         return cmd_context(args)
     if args.command == "who":
         return cmd_who(args)
+    if args.command == "impacts":
+        return cmd_impacts(args)
     if args.command == "mcp":
         return cmd_mcp(args)
     print(VERSION)

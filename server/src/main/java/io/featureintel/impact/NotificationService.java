@@ -1,9 +1,11 @@
 package io.featureintel.impact;
 
 import io.featureintel.shared.BadRequestException;
+import io.featureintel.shared.ForbiddenException;
 import io.featureintel.shared.Json;
 import io.featureintel.shared.NotFoundException;
 import io.featureintel.shared.Sql;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -27,10 +29,12 @@ public class NotificationService {
 
     private final JdbcClient jdbc;
     private final ChangeQueries changes;
+    private final ApplicationEventPublisher events;
 
-    NotificationService(JdbcClient jdbc, ChangeQueries changes) {
+    NotificationService(JdbcClient jdbc, ChangeQueries changes, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
         this.changes = changes;
+        this.events = events;
     }
 
     void create(long projectId, long eventId, long recipient, List<ImpactReason> reasons) {
@@ -39,7 +43,32 @@ public class NotificationService {
                         values (?, ?, ?, cast(? as jsonb)) on conflict (impact_event_id, recipient_person_id) do nothing returning id""")
                 .params(projectId, eventId, recipient, Json.write(reasons))
                 .query(Long.class).optional();
-        id.ifPresent(n -> history(n, null, NotificationStatus.PENDING, null, "SYSTEM", null));
+        id.ifPresent(n -> {
+            history(n, null, NotificationStatus.PENDING, null, "SYSTEM", null);
+            events.publishEvent(new NotificationCreated(n, projectId, recipient));
+        });
+    }
+
+    /** A person's notifications that still need them (pending or in progress), pending first, newest first. */
+    public List<Views.NotificationView> open(long projectId, long recipient, int limit) {
+        return views(jdbc.sql("""
+                        select n.id, n.status, n.note, n.reasons, n.impact_event_id, n.created_at, n.updated_at, n.version,
+                               p.id as person_id, p.display_name, p.primary_email
+                        from notification n join person p on p.id = n.recipient_person_id
+                        where n.project_id = :project and n.recipient_person_id = :recipient
+                          and n.status in ('PENDING', 'IN_PROGRESS')
+                        order by case n.status when 'PENDING' then 0 else 1 end, n.created_at desc, n.id desc
+                        limit :limit""")
+                .param("project", projectId).param("recipient", recipient).param("limit", Math.max(1, Math.min(limit, 100)))
+                .query(this::rowMap).list());
+    }
+
+    /** How many notifications still need a person, so a short summary can say "and N more". */
+    public int countOpen(long projectId, long recipient) {
+        return jdbc.sql("""
+                        select count(*) from notification
+                        where project_id = ? and recipient_person_id = ? and status in ('PENDING', 'IN_PROGRESS')""")
+                .params(projectId, recipient).query(Integer.class).single();
     }
 
     List<Snapshot> ofEvent(long eventId) {
@@ -91,6 +120,28 @@ public class NotificationService {
     @Transactional
     public Views.NotificationView transition(long id, NotificationStatus target, String note, Long actorPersonId,
                                              Long expectedVersion) {
+        return transition(id, target, note, actorPersonId, expectedVersion, "USER");
+    }
+
+    /**
+     * The recipient moves their own notification from inside an AI coding tool, after asking the developer. Kept in
+     * the history as actor {@code AI}, so everyone can tell it apart from a click on the web page. A resolution needs
+     * a note too: it is what the next person reading the history wants to know.
+     */
+    @Transactional
+    public Views.NotificationView transitionFromAgent(long id, NotificationStatus target, String note, long recipientPersonId) {
+        Snapshot s = snapshot(id);
+        if (s.recipientPersonId() != recipientPersonId) {
+            throw new ForbiddenException("只能处理发给自己的通知");
+        }
+        if (target == NotificationStatus.RESOLVED && (note == null || note.isBlank())) {
+            throw new BadRequestException("标记已解决时请写一句是怎么处理的");
+        }
+        return transition(id, target, note, recipientPersonId, null, "AI");
+    }
+
+    private Views.NotificationView transition(long id, NotificationStatus target, String note, Long actorPersonId,
+                                              Long expectedVersion, String actor) {
         if (target == null) {
             throw new BadRequestException("status is required");
         }
@@ -115,7 +166,7 @@ public class NotificationService {
         if (!s.status().canMoveTo(target)) {
             throw new BadRequestException("Cannot move a notification from " + s.status() + " to " + target);
         }
-        move(s, target, trimmed, "USER", actorPersonId);
+        move(s, target, trimmed, actor, actorPersonId);
         return get(id);
     }
 
