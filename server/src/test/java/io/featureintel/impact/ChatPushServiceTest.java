@@ -58,7 +58,7 @@ class ChatPushServiceTest {
         ImpactReason reason = new ImpactReason("BRANCH_OVERLAP", "FT-011", null, List.of("cashflow"),
                 List.of("cashflow/src/A.java"), "feature/FT-011-netting", "INFERRED", null);
         return new Views.NotificationView(7, NotificationStatus.PENDING, null, new Views.PersonRef(5, "erin", "erin@test.local"),
-                List.of(reason), change, Instant.now(), Instant.now(), 0);
+                List.of(reason), change, null, Instant.now(), Instant.now(), 0);
     }
 
     @Test

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
-import type { FeatureMap } from '../types';
+import type { FeatureMap, FeatureStage } from '../types';
 import { isPersonalBranch } from '../labels';
 import { ConfirmationBadge, StatusBadge } from '../components/Badges';
 import { FeatureDetailPanel } from '../components/FeatureDetailPanel';
@@ -14,7 +14,15 @@ interface Props {
 export function FeatureMapPage({ map, onChanged }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [stages, setStages] = useState<Record<string, FeatureStage>>({});
   const s = map.stats;
+
+  useEffect(() => {
+    api
+      .featureStages(map.project.key)
+      .then(setStages)
+      .catch(() => setStages({}));
+  }, [map]);
 
   const act = (fn: () => Promise<unknown>) =>
     fn()
@@ -57,6 +65,10 @@ export function FeatureMapPage({ map, onChanged }: Props) {
                     </div>
                     <div className="card-meta">
                       <StatusBadge status={f.status} />
+                      {stages[f.key] && (
+                        <span className={`badge stage-${stages[f.key].code.toLowerCase()}`}>{stages[f.key].label}</span>
+                      )}
+                      {stages[f.key]?.blockers && <span className="badge status-draft">有卡点</span>}
                       {f.confirmation !== 'CONFIRMED' && <ConfirmationBadge confirmation={f.confirmation} />}
                     </div>
                     <div className="card-line">

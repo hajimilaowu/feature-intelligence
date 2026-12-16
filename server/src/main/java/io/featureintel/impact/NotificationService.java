@@ -1,5 +1,7 @@
 package io.featureintel.impact;
 
+import io.featureintel.progress.RequirementChange;
+import io.featureintel.progress.RequirementService;
 import io.featureintel.shared.BadRequestException;
 import io.featureintel.shared.ForbiddenException;
 import io.featureintel.shared.Json;
@@ -30,8 +32,11 @@ public class NotificationService {
     private final JdbcClient jdbc;
     private final ChangeQueries changes;
     private final ApplicationEventPublisher events;
+    private final RequirementService requirements;
 
-    NotificationService(JdbcClient jdbc, ChangeQueries changes, ApplicationEventPublisher events) {
+    NotificationService(JdbcClient jdbc, ChangeQueries changes, ApplicationEventPublisher events,
+                        RequirementService requirements) {
+        this.requirements = requirements;
         this.jdbc = jdbc;
         this.changes = changes;
         this.events = events;
@@ -49,10 +54,30 @@ public class NotificationService {
         });
     }
 
+    /** A requirement change of a feature this person depends on or owns. */
+    void createForRequirement(long projectId, long requirementChangeId, long recipient, List<ImpactReason> reasons) {
+        Optional<Long> id = jdbc.sql("""
+                        insert into notification(project_id, requirement_change_id, recipient_person_id, reasons)
+                        values (?, ?, ?, cast(? as jsonb))
+                        on conflict (requirement_change_id, recipient_person_id) where requirement_change_id is not null
+                        do nothing returning id""")
+                .params(projectId, requirementChangeId, recipient, Json.write(reasons))
+                .query(Long.class).optional();
+        id.ifPresent(n -> {
+            history(n, null, NotificationStatus.PENDING, null, "SYSTEM", null);
+            events.publishEvent(new NotificationCreated(n, projectId, recipient));
+        });
+    }
+
+    public int countForRequirement(long requirementChangeId) {
+        return jdbc.sql("select count(*) from notification where requirement_change_id = ?").param(requirementChangeId)
+                .query(Integer.class).single();
+    }
+
     /** A person's notifications that still need them (pending or in progress), pending first, newest first. */
     public List<Views.NotificationView> open(long projectId, long recipient, int limit) {
         return views(jdbc.sql("""
-                        select n.id, n.status, n.note, n.reasons, n.impact_event_id, n.created_at, n.updated_at, n.version,
+                        select n.id, n.status, n.note, n.reasons, n.impact_event_id, n.requirement_change_id, n.created_at, n.updated_at, n.version,
                                p.id as person_id, p.display_name, p.primary_email
                         from notification n join person p on p.id = n.recipient_person_id
                         where n.project_id = :project and n.recipient_person_id = :recipient
@@ -86,7 +111,7 @@ public class NotificationService {
 
     public List<Views.NotificationView> list(long projectId, Long recipient, NotificationStatus status, int limit) {
         StringBuilder sql = new StringBuilder("""
-                select n.id, n.status, n.note, n.reasons, n.impact_event_id, n.created_at, n.updated_at, n.version,
+                select n.id, n.status, n.note, n.reasons, n.impact_event_id, n.requirement_change_id, n.created_at, n.updated_at, n.version,
                        p.id as person_id, p.display_name, p.primary_email
                 from notification n join person p on p.id = n.recipient_person_id where n.project_id = :project""");
         Map<String, Object> params = new HashMap<>();
@@ -106,7 +131,7 @@ public class NotificationService {
 
     public Views.NotificationView get(long id) {
         List<Map<String, Object>> rows = jdbc.sql("""
-                        select n.id, n.status, n.note, n.reasons, n.impact_event_id, n.created_at, n.updated_at, n.version,
+                        select n.id, n.status, n.note, n.reasons, n.impact_event_id, n.requirement_change_id, n.created_at, n.updated_at, n.version,
                                p.id as person_id, p.display_name, p.primary_email
                         from notification n join person p on p.id = n.recipient_person_id where n.id = ?""")
                 .param(id).query(this::rowMap).list();
@@ -223,7 +248,8 @@ public class NotificationService {
         m.put("status", rs.getString("status"));
         m.put("note", rs.getString("note"));
         m.put("reasons", rs.getString("reasons"));
-        m.put("event", rs.getLong("impact_event_id"));
+        m.put("event", Sql.nullableLong(rs, "impact_event_id"));
+        m.put("requirement", Sql.nullableLong(rs, "requirement_change_id"));
         m.put("created", Sql.instant(rs, "created_at"));
         m.put("updated", Sql.instant(rs, "updated_at"));
         m.put("version", rs.getLong("version"));
@@ -232,11 +258,16 @@ public class NotificationService {
     }
 
     private List<Views.NotificationView> views(List<Map<String, Object>> rows) {
-        Map<Long, Views.ChangeView> byEvent = changes.byEventIds(rows.stream().map(r -> (Long) r.get("event")).toList());
+        Map<Long, Views.ChangeView> byEvent = changes.byEventIds(rows.stream().map(r -> (Long) r.get("event"))
+                .filter(Objects::nonNull).toList());
+        Map<Long, RequirementChange> byRequirement = requirements.byIds(rows.stream().map(r -> (Long) r.get("requirement"))
+                .filter(Objects::nonNull).distinct().toList()).stream()
+                .collect(java.util.stream.Collectors.toMap(RequirementChange::id, c -> c));
         return rows.stream().map(r -> new Views.NotificationView((Long) r.get("id"),
                 NotificationStatus.valueOf((String) r.get("status")), (String) r.get("note"), (Views.PersonRef) r.get("person"),
                 Json.read((String) r.get("reasons"), new TypeReference<List<ImpactReason>>() {
-                }), byEvent.get((Long) r.get("event")), (java.time.Instant) r.get("created"),
-                (java.time.Instant) r.get("updated"), (Long) r.get("version"))).toList();
+                }), r.get("event") == null ? null : byEvent.get((Long) r.get("event")),
+                r.get("requirement") == null ? null : byRequirement.get((Long) r.get("requirement")),
+                (java.time.Instant) r.get("created"), (java.time.Instant) r.get("updated"), (Long) r.get("version"))).toList();
     }
 }

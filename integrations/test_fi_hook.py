@@ -47,6 +47,8 @@ class FakeServer:
                 elif self.path == "/api/v1/harness/impacts":
                     answer = {"project": "fintrade", "text": "张伟 有 1 条需要跟进的上游变更：\n- #12 [待处理] cashflow",
                               "notifications": []}
+                elif self.path in ("/api/v1/harness/progress", "/api/v1/harness/requirement-changes"):
+                    answer = {"project": "fintrade", "featureKey": "FT-002", "text": f"已记录 {body.get('summary')}", "id": 1}
                 elif self.path.startswith("/api/v1/harness/impacts/"):
                     answer = {"project": "fintrade", "text": f"已把通知 #{self.path.rsplit('/', 1)[1]} 改为「{body.get('status')}」",
                               "notifications": []}
@@ -397,11 +399,56 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
         r = self.run_script("mcp", stdin="\n".join(json.dumps(m) for m in messages) + "\n")
         replies = [json.loads(line) for line in r.stdout.splitlines()]
         names = [t["name"] for t in replies[0]["result"]["tools"]]
-        self.assertEqual(names, ["find_owner", "list_impacts", "update_impact"])
+        self.assertEqual(names[:3], ["find_owner", "list_impacts", "update_impact"])
         self.assertIn("#12", replies[1]["result"]["content"][0]["text"])
         self.assertFalse(replies[2]["result"]["isError"])
         self.assertEqual(self.server.requests[-1][0], "/api/v1/harness/impacts/12")
         self.assertEqual(self.server.requests[-1][1]["status"], "IN_PROGRESS")
+        self.assertTrue(replies[3]["result"]["isError"])
+        self.assertEqual(len(self.server.requests), 2)
+
+    def test_progress_and_requirement_commands_send_what_was_written(self):
+        self.install("claude-code")
+        self.server.requests.clear()
+        r = self.run_script("progress", "列表接口完成", "--next", "补分页", "--blockers", "等 fx-quote")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        path, body = self.server.requests[-1]
+        self.assertEqual(path, "/api/v1/harness/progress")
+        self.assertEqual((body["summary"], body["nextSteps"], body["blockers"], body["decisions"]),
+                         ("列表接口完成", "补分页", "等 fx-quote", None))
+        self.assertEqual(body["userEmail"], "zhang.wei@demo.local")
+        self.assertEqual(body["repository"]["branch"], "feature/FT-002-cashflow-rounding")
+
+        r = self.run_script("requirement", "增加币种筛选", "--reason", "客户要求", "--by", "产品 王芳", "--version", "v1.2")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        path, body = self.server.requests[-1]
+        self.assertEqual(path, "/api/v1/harness/requirement-changes")
+        self.assertEqual((body["summary"], body["reason"], body["requestedBy"], body["requirementVersion"]),
+                         ("增加币种筛选", "客户要求", "产品 王芳", "v1.2"))
+        self.assertEqual(self.run_script("progress").returncode, 1)
+
+    def test_mcp_server_records_progress_and_requirement_changes(self):
+        self.install("claude-code")
+        self.server.requests.clear()
+        messages = [
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+             "params": {"name": "record_progress", "arguments": {"summary": "done", "next_steps": " "}}},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+             "params": {"name": "record_requirement_change",
+                        "arguments": {"summary": "filter by currency", "feature_key": "FT-002"}}},
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+             "params": {"name": "record_progress", "arguments": {}}},
+        ]
+        r = self.run_script("mcp", stdin="\n".join(json.dumps(m) for m in messages) + "\n")
+        replies = [json.loads(line) for line in r.stdout.splitlines()]
+        names = [t["name"] for t in replies[0]["result"]["tools"]]
+        self.assertIn("record_progress", names)
+        self.assertIn("record_requirement_change", names)
+        self.assertFalse(replies[1]["result"]["isError"])
+        self.assertEqual(self.server.requests[0][1]["nextSteps"], None)
+        self.assertEqual(self.server.requests[0][1]["tool"], "mcp")
+        self.assertEqual(self.server.requests[1][1]["featureKey"], "FT-002")
         self.assertTrue(replies[3]["result"]["isError"])
         self.assertEqual(len(self.server.requests), 2)
 
