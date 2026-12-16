@@ -1,0 +1,47 @@
+name: Local jar
+
+# Builds the one-file laptop version (web app + server + bundled PostgreSQL) from main and publishes it as the
+# "local-latest" pre-release, so people can try it with only Java installed: java -jar feature-intelligence-local.jar --local
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: local-jar
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build the web app
+        working-directory: web
+        run: npm ci && npm run build
+      - name: Build the standalone jar
+        working-directory: server
+        run: |
+          mvn -B -q -Pwith-web,standalone -DskipTests package
+          cp target/feature-intelligence-server-*.jar ../feature-intelligence-local.jar
+      - name: Publish as the local-latest pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete local-latest --cleanup-tag --yes || true
+          gh release create local-latest feature-intelligence-local.jar --prerelease --target "$GITHUB_SHA" \
+            --title "Local jar (latest main)" \
+            --notes "One file for trying it on your own computer, no Docker or database needed. Needs Java 21. Run: java -jar feature-intelligence-local.jar --local, then open http://localhost:8080. See docs/LOCAL-WINDOWS.md. Built from ${GITHUB_SHA}."

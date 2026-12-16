@@ -1,35 +1,32 @@
 # 在自己的 Windows 电脑上试用
 
-适合一个人先用起来：服务跑在本机 Docker 里，只监听 127.0.0.1，不用登录、不用令牌，直接扫描 `E:\own` 下自己的仓库。
+适合一个人先用起来：一个 jar 文件，只要装 Java，直接扫描 `E:\own` 下自己的仓库。
 团队部署（公司账号登录、个人令牌）见 [DEPLOY.md](DEPLOY.md)。
 
-## 0. 准备
+## 1. 安装 Java 21 并下载
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/)（WSL 2 后端），在设置 → Resources → File sharing 里允许 `E:` 盘。
-- Python 3（AI 工具的 hook 脚本只用标准库）。PowerShell 里 `py --version` 或 `python --version` 能输出版本即可。
-- Git，以及要接入的 AI 工具（Claude Code、Codex、OpenCode 或 Pi）。
+只需要 Java 21，不用 Docker，也不用装数据库（PostgreSQL 已经打包在 jar 里）。在 PowerShell 里：
 
-下面的命令都在 **PowerShell** 里运行。
+```powershell
+winget install EclipseAdoptium.Temurin.21.JDK     # 装好后重新打开 PowerShell，java -version 应显示 21
+```
 
-## 1. 克隆并启动
+到仓库的 [Releases](https://github.com/hajimilaowu/feature-intelligence/releases/tag/local-latest) 下载
+`feature-intelligence-local.jar`（每次 main 更新都会自动重新打包），放到 `E:\own`。
+
+## 2. 启动
 
 ```powershell
 cd E:\own
-git clone https://github.com/hajimilaowu/feature-intelligence.git
-cd feature-intelligence
-copy docker-compose.local.example.yml docker-compose.override.yml
-# 如果仓库不在 E:\own，打开 docker-compose.override.yml 改最后一行左边的路径
-docker compose up -d --build
-docker compose logs -f app     # 看到 "Started FeatureIntelligenceApplication" 后按 Ctrl+C
+java -jar feature-intelligence-local.jar --local
 ```
 
-第一次构建要下载依赖，几分钟。打开 <http://localhost:8080>，此时还没有项目。
+看到 `Started FeatureIntelligenceApplication` 后打开 <http://localhost:8080>。这个窗口别关，关掉服务就停了，按 Ctrl+C 停止。
+数据存在 `C:\Users\<你>\.feature-intelligence`，重启后还在。本机模式只监听 127.0.0.1，不用登录，也不用令牌。
 
-> 想先看演示数据：不复制 override 文件，直接 `docker compose up -d --build`，看完 `docker compose down -v` 清掉再按上面来。
+## 3. 接入自己的仓库
 
-## 2. 接入自己的仓库
-
-`E:\own` 在容器里是 `/repos`，所以 `E:\own\my-service` 注册成 `/repos/my-service`。
+另开一个 PowerShell 窗口，把 `E:\own` 下的仓库注册进来（路径用正斜杠，`name` 写文件夹名）。
 `integrationBranches` 写你的集成分支：只有 main 就写 `["main"]`，有 develop 就写 `["develop","main"]`。
 
 ```powershell
@@ -37,17 +34,17 @@ $FI = "http://localhost:8080"
 Invoke-RestMethod -Method Post "$FI/api/v1/projects" -ContentType "application/json" `
   -Body '{"key":"mine","name":"My projects"}'
 Invoke-RestMethod -Method Post "$FI/api/v1/projects/mine/repositories" -ContentType "application/json" `
-  -Body '{"name":"feature-intelligence","location":"/repos/feature-intelligence","integrationBranches":["main"]}'
+  -Body '{"name":"feature-intelligence","location":"E:/own/feature-intelligence","integrationBranches":["main"]}'
 Invoke-RestMethod -Method Post "$FI/api/v1/projects/mine/scan"
 ```
 
-刷新网页就能看到功能地图和模块负责人。之后每 2 分钟自动重扫一次。服务读的是你本地仓库里的分支和 `origin/*`，
-远程上别人的提交在本地 `git fetch` 之后就能看到。
+刷新网页就能看到功能地图和模块负责人，之后每 2 分钟自动重扫。服务读的是本地仓库里的分支和 `origin/*`，
+远程上的新提交在本地 `git fetch` 之后就能看到。
 
-**Feature 怎么来的：** 分支名或提交说明里带工单号就会自动建成 Feature，例如分支 `feature/FI-101-glossary`、
-提交说明 `FI-101 业务词表接口`。工单前缀默认是 `FI`，在 override 文件里的 `FI_FEATURE_KEY_PREFIXES` 改成你自己的（多个用逗号分隔）。
+**Feature 怎么来的：** 分支名带工单号就会自动建成 Feature，例如 `feature/FI-101-glossary`。
+想让提交说明里的工单号（`FI-101 业务词表接口`）也算，启动前先设置 `$env:FI_FEATURE_KEY_PREFIXES="FI"`（多个用逗号分隔）。
 
-## 3. 接入 AI 工具
+## 4. 接入 AI 工具
 
 在**每个要用的仓库目录里**装一次：
 
@@ -62,7 +59,7 @@ py $HOME\fi-hook.py context     # 看看新会话会拿到什么上下文，确�
 本机模式不用令牌。以后把服务部署给团队、开了公司账号登录，就在网页「我的 Feature」页点「生成我的个人令牌」，
 页面给出的安装命令里已经带上令牌；用个人令牌记录的进度和影响处理都算在你本人名下。
 
-## 4. 重点试这些
+## 5. 重点试这些
 
 | 试什么 | 怎么试 |
 |--------|--------|
@@ -78,9 +75,12 @@ py $HOME\fi-hook.py context     # 看看新会话会拿到什么上下文，确�
 
 ## 常见问题
 
-- **注册仓库报 `Not a git repository`：** 路径写成了 Windows 路径，或者 Docker Desktop 没有共享 E 盘。用 `/repos/<文件夹名>`，
-  并用 `docker compose exec app ls /repos` 确认能看到。
+- **注册仓库报 `Not a git repository`：** 路径要指向仓库根目录（里面有 `.git` 的那一层），例如 `E:/own/feature-intelligence`。
+- **启动时报 PostgreSQL 起不来：** 多半是上次没退干净，或者已经开着一个。关掉所有 `java` 窗口再启动；还不行就把报错发出来。
+  Windows 版 PostgreSQL 需要 Microsoft Visual C++ 运行库，一般电脑都有，没有的话装一下 `winget install Microsoft.VCRedist.2015+.x64`。
 - **`fi-hook.py context` 说找不到仓库：** 本机模式下服务按文件夹名认仓库，注册时的 `name` 要和本地文件夹名一致
   （上面例子都是 `feature-intelligence`）。
 - **中文乱码：** 用 PowerShell 7（`pwsh`），或者先运行 `chcp 65001`。
-- **升级：** `git pull` 后 `docker compose up -d --build`，数据库迁移自动执行，数据保留。`docker compose down -v` 会删掉所有数据。
+- **升级：** 重新下载 jar 覆盖后启动，数据库迁移自动执行，数据保留。想从头来就删掉 `C:\Users\<你>\.feature-intelligence`。
+- **已经有 Docker：** 也可以 `git clone` 后把 `docker-compose.local.example.yml` 复制成 `docker-compose.override.yml`，
+  再 `docker compose up -d --build`，仓库路径写 `/repos/<文件夹名>`。
