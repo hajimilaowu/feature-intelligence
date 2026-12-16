@@ -100,6 +100,11 @@ FI_TOKEN=<token> python3 ~/fi-hook.py install --tool claude-code --url https://<
 - OpenCode: a plugin is written to `.opencode/plugins/`; restart OpenCode.
 - Pi: an extension is written to `.pi/extensions/`; Pi loads it after you trust the project.
 
+New AI sessions start with the developer's open impact notifications, and `/impacts` (Codex: `/prompts:impacts`) lists
+and updates them. To also push each new notification to a team chat group, set `FI_NOTIFY_WEBHOOK_URL` to a Feishu,
+WeCom, DingTalk or Slack bot (plus `FI_NOTIFY_WEBHOOK_SECRET` for signed Feishu/DingTalk bots and `FI_PUBLIC_URL` for
+the link). See [IMPACT-FOLLOW-UP.md](IMPACT-FOLLOW-UP.md).
+
 Webhooks are optional, because the server rescans every repository every `FI_SCAN_INTERVAL`. They make merges into
 integration branches show up and create notifications right away:
 

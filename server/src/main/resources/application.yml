@@ -34,6 +34,16 @@ fi:
     # Optional link that opens a direct chat, with {handle} and {email} filled in,
     # e.g. https://teams.microsoft.com/l/chat/0/0?users={email}. Empty shows the handle and email only.
     chat-url-template: ${FI_CHAT_URL_TEMPLATE:}
+  notify:
+    # Optional: push each new impact notification to a team chat bot (Feishu/Lark, WeCom, DingTalk, Slack or any URL
+    # that takes a JSON POST). Empty: notifications stay in the web page and the AI tools.
+    webhook-url: ${FI_NOTIFY_WEBHOOK_URL:}
+    # feishu, wecom, dingtalk, slack or generic; empty guesses from the URL.
+    webhook-type: ${FI_NOTIFY_WEBHOOK_TYPE:}
+    # Signing secret, for Feishu and DingTalk bots with signature verification on.
+    secret: ${FI_NOTIFY_WEBHOOK_SECRET:}
+    # Address people open this server at, for the link in pushed messages.
+    public-url: ${FI_PUBLIC_URL:}
   features:
     # Ticket prefixes (comma separated, e.g. HR,PAY) whose ids in commit messages on develop/main become features.
     # Empty: the prefixes of the features the project already has, from feature branches or added by hand.

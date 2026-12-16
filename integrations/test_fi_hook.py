@@ -44,6 +44,12 @@ class FakeServer:
                 if self.path == "/api/v1/harness/lookup":
                     answer = {"project": "fintrade", "text": "找 张伟：FT-002 负责人\n  企业微信：zhangwei",
                               "result": {}}
+                elif self.path == "/api/v1/harness/impacts":
+                    answer = {"project": "fintrade", "text": "张伟 有 1 条需要跟进的上游变更：\n- #12 [待处理] cashflow",
+                              "notifications": []}
+                elif self.path.startswith("/api/v1/harness/impacts/"):
+                    answer = {"project": "fintrade", "text": f"已把通知 #{self.path.rsplit('/', 1)[1]} 改为「{body.get('status')}」",
+                              "notifications": []}
                 else:
                     answer = {"recognized": True, "featureKey": "FT-002",
                               "context": "# Feature FT-002" if body.get("event") in ("SessionStart", "Preview") else None}
@@ -354,6 +360,56 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
         self.assertEqual(self.server.requests[-1][1]["question"], "PositionService")
         self.assertEqual(replies[3]["error"]["code"], -32601)
 
+    # ---- following up on changes that affect me
+
+    def test_impacts_lists_and_updates_with_the_git_email(self):
+        self.install("claude-code")
+        self.server.requests.clear()
+        r = self.run_script("impacts")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("#12", r.stdout)
+        path, body = self.server.requests[-1]
+        self.assertEqual(path, "/api/v1/harness/impacts")
+        self.assertEqual(body["userEmail"], "zhang.wei@demo.local")
+        self.assertEqual(body["project"], "fintrade")
+
+        r = self.run_script("impacts", "--set", "#12", "resolved", "--note", "adapted rounding")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        path, body = self.server.requests[-1]
+        self.assertEqual(path, "/api/v1/harness/impacts/12")
+        self.assertEqual((body["status"], body["note"]), ("resolved", "adapted rounding"))
+
+        r = self.run_script("impacts", "--set", "abc", "resolved")
+        self.assertEqual(r.returncode, 1)
+
+    def test_mcp_server_offers_impact_tools(self):
+        self.install("claude-code")
+        self.server.requests.clear()
+        messages = [
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+             "params": {"name": "list_impacts", "arguments": {"directory": str(self.repo)}}},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+             "params": {"name": "update_impact", "arguments": {"id": 12, "status": "IN_PROGRESS"}}},
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+             "params": {"name": "update_impact", "arguments": {"status": "RESOLVED"}}},
+        ]
+        r = self.run_script("mcp", stdin="\n".join(json.dumps(m) for m in messages) + "\n")
+        replies = [json.loads(line) for line in r.stdout.splitlines()]
+        names = [t["name"] for t in replies[0]["result"]["tools"]]
+        self.assertEqual(names, ["find_owner", "list_impacts", "update_impact"])
+        self.assertIn("#12", replies[1]["result"]["content"][0]["text"])
+        self.assertFalse(replies[2]["result"]["isError"])
+        self.assertEqual(self.server.requests[-1][0], "/api/v1/harness/impacts/12")
+        self.assertEqual(self.server.requests[-1][1]["status"], "IN_PROGRESS")
+        self.assertTrue(replies[3]["result"]["isError"])
+        self.assertEqual(len(self.server.requests), 2)
+
+    def test_context_preview_sends_the_git_email_so_it_can_show_my_impacts(self):
+        self.install("claude-code")
+        self.run_script("context")
+        self.assertEqual(self.server.requests[-1][1]["userEmail"], "zhang.wei@demo.local")
+
     def test_claude_code_install_adds_the_tool_and_the_who_command_and_chat_handle(self):
         r = self.run_script("install", "--tool", "claude-code", "--url", self.server.url, "--chat", "zhangwei")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -367,6 +423,8 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
         exclude = (self.repo / ".git" / "info" / "exclude").read_text().splitlines()
         self.assertIn("/.mcp.json", exclude)
         self.assertIn("/.claude/commands/who.md", exclude)
+        self.assertIn("/.claude/commands/impacts.md", exclude)
+        self.assertIn("update_impact", (self.repo / ".claude" / "commands" / "impacts.md").read_text())
         self.assertEqual(json.loads((self.home / "config.json").read_text())["chatHandle"], "zhangwei")
 
         self.hook("claude-code", {"hook_event_name": "SessionStart", "session_id": "s1", "cwd": str(self.repo)})
@@ -376,6 +434,7 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse((self.repo / ".mcp.json").exists())
         self.assertFalse((self.repo / ".claude" / "commands" / "who.md").exists())
+        self.assertFalse((self.repo / ".claude" / "commands" / "impacts.md").exists())
 
     def test_a_shared_mcp_json_and_the_users_own_who_command_are_left_alone(self):
         (self.repo / ".mcp.json").write_text('{"mcpServers": {"team": {"command": "x"}}}')

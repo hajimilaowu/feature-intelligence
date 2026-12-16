@@ -239,7 +239,7 @@ export interface ChangeNotification {
 export interface NotificationTransition {
   from: NotificationStatus | null;
   to: NotificationStatus;
-  actor: 'USER' | 'SYSTEM';
+  actor: 'USER' | 'SYSTEM' | 'AI';
   actorPerson: PersonRef | null;
   note: string | null;
   at: string;

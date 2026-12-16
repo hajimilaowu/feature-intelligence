@@ -20,6 +20,11 @@ import io.featureintel.shared.BadRequestException;
 import io.featureintel.shared.Confirmation;
 import io.featureintel.shared.Sql;
 import io.featureintel.git.RepositoryScanned;
+import io.featureintel.impact.ImpactText;
+import io.featureintel.impact.NotificationService;
+import io.featureintel.impact.NotificationStatus;
+import io.featureintel.impact.Views;
+import io.featureintel.shared.NotFoundException;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -36,6 +41,8 @@ public class HarnessService {
 
     static final Set<String> EVENTS = Set.of("SessionStart", "PostToolUse", "Stop", "SessionEnd");
     private static final int MAX_FILES_PER_EVENT = 50;
+    private static final int CONTEXT_IMPACTS = 5;
+    private static final int MAX_LISTED_IMPACTS = 20;
 
     private final JdbcClient jdbc;
     private final GitQueries git;
@@ -44,9 +51,12 @@ public class HarnessService {
     private final FeatureService features;
     private final OwnershipService ownership;
     private final PersonService people;
+    private final NotificationService notifications;
 
     HarnessService(JdbcClient jdbc, GitQueries git, ProjectService projects, BranchContextService contexts,
-                   FeatureService features, OwnershipService ownership, PersonService people) {
+                   FeatureService features, OwnershipService ownership, PersonService people,
+                   NotificationService notifications) {
+        this.notifications = notifications;
         this.jdbc = jdbc;
         this.git = git;
         this.projects = projects;
@@ -83,7 +93,7 @@ public class HarnessService {
                 if (req.chatHandle() != null && !req.chatHandle().isBlank() && req.userEmail() != null) {
                     people.setChatHandleByEmail(req.userEmail(), req.chatHandle());
                 }
-                context = render(r);
+                context = render(r, personId);
                 jdbc.sql("update harness_session set context_chars = ? where id = ?").params(context.length(), sessionId).update();
                 recordEvent(sessionId, "SESSION_START", null, null, null);
             }
@@ -108,8 +118,9 @@ public class HarnessService {
             return unknown;
         }
         Resolved r = (Resolved) resolved;
+        Long personId = people.byEmail(r.project().id(), req.userEmail()).map(Person::id).orElse(null);
         return new HookResponse(true, null, r.project().key(), r.repo().name(), r.branch(), r.ctx().featureKey(),
-                r.ctx().stage().name(), render(r), null);
+                r.ctx().stage().name(), render(r, personId), null);
     }
 
     /**
@@ -158,8 +169,96 @@ public class HarnessService {
         return new Resolved(project, repo, branch, contexts.resolve(project.key(), repo.name(), branch));
     }
 
-    private String render(Resolved r) {
-        return ContextRenderer.render(r.ctx(), r.repo().integrationBranches(), lookups(r.project().id(), r.ctx().feature()));
+    private String render(Resolved r, Long personId) {
+        String impacts = personId == null ? "" : impactSection(r.project().id(), personId);
+        return ContextRenderer.render(r.ctx(), r.repo().integrationBranches(), lookups(r.project().id(), r.ctx().feature()),
+                impacts);
+    }
+
+    /**
+     * Changes others merged that affect the developer and that they have not handled yet. Injected at session start
+     * so nobody has to remember to open the notification page: the AI raises it, and the developer decides.
+     */
+    private String impactSection(long projectId, long personId) {
+        List<Views.NotificationView> open = notifications.open(projectId, personId, CONTEXT_IMPACTS);
+        if (open.isEmpty()) {
+            return "";
+        }
+        int total = notifications.countOpen(projectId, personId);
+        StringBuilder out = new StringBuilder();
+        out.append("### 需要你跟进的上游变更（").append(total).append(" 条未处理）\n\n");
+        out.append("别人合入集成分支的这些改动，系统判断会影响到开发者。会话一开始先用一两句话告诉开发者，")
+                .append("问 TA 要不要先处理；如果当前任务正好涉及这些模块，写代码前先看一下变更内容。")
+                .append("开发者处理完或决定不处理时，用 feature-intelligence 的 `update_impact` 工具把通知标成")
+                .append("处理中、已解决（写明怎么适配的）或已忽略（写明原因）。只有开发者同意后才改状态。\n\n");
+        open.forEach(n -> out.append(ImpactText.block(n)));
+        if (total > open.size()) {
+            out.append("\n还有 ").append(total - open.size()).append(" 条，用 `list_impacts` 工具查看全部。\n");
+        }
+        return out.toString();
+    }
+
+    /** The answer to "what do I need to follow up on?" from an AI tool or the command line. */
+    public record ImpactsAnswer(String project, String text, List<Views.NotificationView> notifications) {
+    }
+
+    @Transactional(readOnly = true)
+    public ImpactsAnswer impacts(String projectKey, HookRequest.Repo repository, String userEmail) {
+        Project project = projects.getByKey(projectFor(projectKey, repository));
+        Person me = identify(project, userEmail);
+        List<Views.NotificationView> open = notifications.open(project.id(), me.id(), MAX_LISTED_IMPACTS);
+        if (open.isEmpty()) {
+            return new ImpactsAnswer(project.key(), me.displayName() + " 目前没有需要跟进的上游变更。", open);
+        }
+        int total = notifications.countOpen(project.id(), me.id());
+        StringBuilder out = new StringBuilder();
+        out.append(me.displayName()).append(" 有 ").append(total).append(" 条需要跟进的上游变更：\n\n");
+        open.forEach(n -> out.append(ImpactText.block(n)));
+        if (total > open.size()) {
+            out.append("\n（只列出最近 ").append(open.size()).append(" 条）\n");
+        }
+        out.append("\n处理完后可以把通知标成处理中、已解决（写明怎么适配的）或已忽略（写明原因）。");
+        return new ImpactsAnswer(project.key(), out.toString(), open);
+    }
+
+    /** The developer, through their AI tool, moves one of their own notifications. */
+    @Transactional
+    public ImpactsAnswer updateImpact(String projectKey, HookRequest.Repo repository, String userEmail, long notificationId,
+                                      String status, String note) {
+        Project project = projects.getByKey(projectFor(projectKey, repository));
+        Person me = identify(project, userEmail);
+        NotificationStatus target = parseStatus(status);
+        Views.NotificationView before = notifications.get(notificationId);
+        if (before.recipient() == null || before.recipient().id() != me.id()) {
+            throw new NotFoundException("通知 #" + notificationId + " 不是发给 " + me.displayName() + " 的");
+        }
+        Views.NotificationView after = notifications.transitionFromAgent(notificationId, target, note, me.id());
+        String text = "已把通知 #" + after.id() + " 从「" + ImpactText.status(before.status()) + "」改为「"
+                + ImpactText.status(after.status()) + "」：" + ImpactText.headline(after);
+        return new ImpactsAnswer(project.key(), text, List.of(after));
+    }
+
+    private Person identify(Project project, String userEmail) {
+        if (blank(userEmail)) {
+            throw new BadRequestException("不知道你是谁：请在仓库里设置 git config user.email");
+        }
+        return people.byEmail(project.id(), userEmail)
+                .orElseThrow(() -> new BadRequestException("邮箱 " + userEmail.trim()
+                        + " 还没有出现在项目 " + project.key() + " 的提交里，所以还没有发给你的通知"));
+    }
+
+    private static NotificationStatus parseStatus(String status) {
+        if (blank(status)) {
+            throw new BadRequestException("status is required: IN_PROGRESS, RESOLVED, IGNORED or PENDING");
+        }
+        String s = status.trim().toUpperCase(Locale.ROOT).replace('-', '_').replace(' ', '_');
+        return switch (s) {
+            case "PENDING", "REOPEN", "待处理" -> NotificationStatus.PENDING;
+            case "IN_PROGRESS", "INPROGRESS", "处理中" -> NotificationStatus.IN_PROGRESS;
+            case "RESOLVED", "DONE", "已解决" -> NotificationStatus.RESOLVED;
+            case "IGNORED", "IGNORE", "已忽略" -> NotificationStatus.IGNORED;
+            default -> throw new BadRequestException("Unknown status " + status + ": use IN_PROGRESS, RESOLVED, IGNORED or PENDING");
+        };
     }
 
     private static void validate(HookRequest req) {

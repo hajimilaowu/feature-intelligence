@@ -218,6 +218,17 @@ class DemoApiTest {
     }
 
     @Test
+    void impactEndpointsForAiToolsNeedATokenAndAKnownEmail() throws Exception {
+        String body = """
+                {"project":"fintrade","userEmail":"nobody@nowhere.example"}""";
+        assertThat(call("POST", "/api/v1/harness/impacts", body).status()).isEqualTo(401);
+        assertThat(call("POST", "/api/v1/harness/impacts/1", body).status()).isEqualTo(401);
+        Response r = ingest("/api/v1/harness/impacts", body);
+        assertThat(r.status()).isEqualTo(400);
+        assertThat(ingest("/api/v1/harness/impacts/1", body).status()).isEqualTo(400);
+    }
+
+    @Test
     void hookScriptCanBeDownloaded() throws Exception {
         HttpResponse<String> res = http.send(HttpRequest.newBuilder(URI.create(
                 "http://localhost:" + environment.getProperty("local.server.port") + "/api/v1/harness/fi-hook.py")).build(),

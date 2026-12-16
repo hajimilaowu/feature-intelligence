@@ -73,7 +73,9 @@ and [docs/PHASE-2.md](docs/PHASE-2.md).
 ## Also included
 
 - **Change impact:** when a shared module changes on the integration branch, the owners of features that depend on it
-  get a notification with the reason, and each merged change lists the tests worth running.
+  get a notification with the reason, and each merged change lists the tests worth running. New AI sessions start by
+  telling you what still needs you, `/impacts` lists it any time, and you can resolve it from the AI tool; new
+  notifications can also go to a Feishu, WeCom, DingTalk or Slack group bot ([details, Chinese](docs/IMPACT-FOLLOW-UP.md)).
 - **Feature map:** features grouped by business domain, with module ownership and dependencies.
 - **Sign-in and access:** OIDC (Keycloak, Okta, Entra ID, Authentik, Dex, GitLab…), API tokens stored only as hashes,
   signed GitHub webhooks.
