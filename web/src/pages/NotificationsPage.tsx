@@ -115,22 +115,49 @@ function NotificationCard({ notification: n, me, canAct, showRecipient, onMoved,
   };
 
   const c = n.change;
+  const r = n.requirement;
+  const title = c ? c.title : r ? `${r.featureKey} 需求变更：${r.summary}` : `通知 #${n.id}`;
   return (
-    <li className={`notification status-${n.status.toLowerCase()}`} aria-label={`通知 ${c.title}`}>
+    <li className={`notification status-${n.status.toLowerCase()}`} aria-label={`通知 ${title}`}>
       <div className="notification-head">
         <div>
-          <NotificationBadge status={n.status} /> <span className="badge">{changeKindLabel(c.kind, c.status)}</span>{' '}
-          <CiBadge state={c.ci.state} /> <strong>{c.title}</strong>
-          {c.featureKey && (
-            <span className="muted">
-              {' '}
-              · {c.featureKey} {c.featureName}
-            </span>
+          <NotificationBadge status={n.status} />{' '}
+          {c ? (
+            <>
+              <span className="badge">{changeKindLabel(c.kind, c.status)}</span> <CiBadge state={c.ci.state} />{' '}
+              <strong>{c.title}</strong>
+              {c.featureKey && (
+                <span className="muted">
+                  {' '}
+                  · {c.featureKey} {c.featureName}
+                </span>
+              )}
+            </>
+          ) : (
+            r && (
+              <>
+                <span className="badge status-draft">需求变更</span>{' '}
+                <strong className={r.status === 'RETRACTED' ? 'struck' : ''}>{r.summary}</strong>
+                <span className="muted">
+                  {' '}
+                  · {r.featureKey} {r.featureName}
+                </span>
+                {r.status === 'RETRACTED' && <span className="muted">（已撤回：{r.retractNote}）</span>}
+              </>
+            )
           )}
         </div>
         {showRecipient && <div className="muted">发给 {n.recipient.name}</div>}
       </div>
-      <ChangeLine change={c} />
+      {c && <ChangeLine change={c} />}
+      {r && (
+        <div className="muted change-line">
+          {r.recordedByName ?? '有人'} 记录于 {shortTime(r.createdAt)}
+          {r.requestedBy && <> · 提出人 {r.requestedBy}</>}
+          {r.reason && <> · 原因：{r.reason}</>}
+          {r.requirementVersion && <> · 需求版本 {r.requirementVersion}</>}
+        </div>
+      )}
       <ul className="reasons" aria-label="为什么通知你">
         {n.reasons.map((r, i) => (
           <li key={i}>
@@ -179,14 +206,14 @@ function NotificationCard({ notification: n, me, canAct, showRecipient, onMoved,
           <button className="link" onClick={toggleHistory}>
             {history ? '收起记录' : '查看记录'}
           </button>
-          {c.kind !== 'DUPLICATE' && (
+          {c && c.kind !== 'DUPLICATE' && (
             <button className="link" onClick={() => setShowTests(!showTests)}>
               {showTests ? '收起测试建议' : '建议跑的测试'}
             </button>
           )}
         </div>
       )}
-      {showTests && <TestPlanPanel eventId={c.eventId} />}
+      {showTests && c && <TestPlanPanel eventId={c.eventId} />}
       {history && (
         <ol className="history" aria-label="处理记录">
           {history.map((t, i) => (

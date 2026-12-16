@@ -17,7 +17,9 @@ public final class ImpactText {
             "MODULE_MAINTAINER", "你维护这个模块",
             "BRANCH_OVERLAP", "你的分支改了同一模块",
             "HANDLED_CHANGE_REVERTED", "你处理过的变更被回滚",
-            "YOUR_CHANGE_REVERTED", "你的合入被回滚");
+            "YOUR_CHANGE_REVERTED", "你的合入被回滚",
+            "DEPENDS_ON_CHANGED_REQUIREMENT", "你的 Feature 依赖它",
+            "OWNS_FEATURE_REQUIREMENT_CHANGED", "你负责这个 Feature");
 
     private static final int MAX_FILES = 3;
 
@@ -39,6 +41,22 @@ public final class ImpactText {
 
     /** One line: what changed, where, and by whom. */
     public static String headline(Views.NotificationView n) {
+        if (n.requirement() != null) {
+            var r = n.requirement();
+            StringBuilder s = new StringBuilder();
+            s.append(r.featureKey()).append(" ").append(r.featureName()).append(" 的需求变了：「")
+                    .append(oneLine(r.summary())).append("」");
+            if (r.requirementVersion() != null) {
+                s.append("（需求版本 ").append(r.requirementVersion()).append("）");
+            }
+            if (r.recordedByName() != null) {
+                s.append("，").append(r.recordedByName()).append(" 记录");
+            }
+            if ("RETRACTED".equals(r.status())) {
+                s.append("（这条记录已撤回）");
+            }
+            return s.toString();
+        }
         Views.ChangeView c = n.change();
         if (c == null) {
             return "通知 #" + n.id();

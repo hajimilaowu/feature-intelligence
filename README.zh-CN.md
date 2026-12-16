@@ -68,6 +68,8 @@ FI_TOKEN=<管理员给的 token> python3 /tmp/fi-hook.py install --tool claude-c
 
 - **变更影响：** 公共模块在集成分支上改了，依赖它的 Feature 负责人会收到通知并写明原因；每次合并的变更都列出建议回归的测试。
   打开 AI 会话时 AI 会先提醒你有哪些要跟进，`/impacts` 随时查看，处理完直接在 AI 里标记；也可以推送到飞书、企业微信、钉钉或 Slack 群（[说明](docs/IMPACT-FOLLOW-UP.md)）。
+- **开发进度和需求变更：** AI 写下做完了什么、下一步和卡点，下次会话（换 AI 工具也一样）接着来；需求变了，确认后记一笔，依赖方自动收到通知（[说明](docs/PROGRESS-AND-REQUIREMENTS.md)）。
+- **功能时间线：** 每个 Feature 一条线串起进度、需求变更、合入、上游影响和提交；阶段（开发中、部分合入、已合入）自动推算，不用人更新。
 - **功能地图：** 按业务域分组的 Feature、模块负责人和依赖关系。
 - **登录和权限：** 支持 OIDC（Keycloak、Okta、Entra ID、Authentik、Dex、GitLab 等），API token 只存哈希，GitHub webhook 验签。
 

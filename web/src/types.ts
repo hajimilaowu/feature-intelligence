@@ -224,13 +224,63 @@ export interface ImpactReason {
   detail: string;
 }
 
+export interface RequirementChange {
+  id: number;
+  projectId: number;
+  featureId: number;
+  featureKey: string;
+  featureName: string;
+  summary: string;
+  reason: string | null;
+  requestedBy: string | null;
+  requirementVersion: string | null;
+  recordedByPersonId: number | null;
+  recordedByName: string | null;
+  source: 'HARNESS' | 'MANUAL';
+  tool: string | null;
+  status: 'ACTIVE' | 'RETRACTED';
+  retractNote: string | null;
+  createdAt: string;
+  version: number;
+}
+
+export type StageCode = 'NOT_STARTED' | 'IN_DEVELOPMENT' | 'PARTLY_INTEGRATED' | 'INTEGRATED' | 'DONE' | 'ARCHIVED';
+
+export interface FeatureStage {
+  code: StageCode;
+  label: string;
+  detail: string | null;
+  blockers: string | null;
+  openImpacts: number;
+  lastActivityAt: string | null;
+}
+
+export interface TimelineEvent {
+  at: string;
+  kind: 'COMMIT' | 'MERGE' | 'PROGRESS' | 'REQUIREMENT' | 'IMPACT';
+  title: string;
+  detail: string | null;
+  person: string | null;
+  status: string | null;
+  ref: string;
+}
+
+export interface FeatureTimeline {
+  featureKey: string;
+  featureName: string;
+  stage: FeatureStage;
+  events: TimelineEvent[];
+}
+
 export interface ChangeNotification {
   id: number;
   status: NotificationStatus;
   note: string | null;
   recipient: PersonRef;
   reasons: ImpactReason[];
-  change: ChangeView;
+  /** The merged change it is about; null for a requirement change. */
+  change: ChangeView | null;
+  requirement: RequirementChange | null;
   createdAt: string;
   updatedAt: string;
   version: number;

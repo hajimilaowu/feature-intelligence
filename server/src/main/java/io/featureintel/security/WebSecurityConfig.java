@@ -34,7 +34,8 @@ class WebSecurityConfig {
     private static final RequestMatcher[] MACHINE_ENDPOINTS = {
             pathPattern("/api/v1/harness/hooks"), pathPattern("/api/v1/harness/context"),
             pathPattern("/api/v1/harness/lookup"), pathPattern("/api/v1/harness/impacts"),
-            pathPattern("/api/v1/harness/impacts/*"),
+            pathPattern("/api/v1/harness/impacts/*"), pathPattern("/api/v1/harness/progress"),
+            pathPattern("/api/v1/harness/requirement-changes"),
             pathPattern("/api/v1/webhooks/**"), pathPattern("/api/v1/admin/**")};
 
     @Bean

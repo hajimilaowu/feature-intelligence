@@ -95,6 +95,16 @@ export const reasonLabel: Record<string, string> = {
   BRANCH_OVERLAP: '你的分支改了同一模块',
   HANDLED_CHANGE_REVERTED: '你处理过的变更被回滚',
   YOUR_CHANGE_REVERTED: '你的合入被回滚',
+  DEPENDS_ON_CHANGED_REQUIREMENT: '你的 Feature 依赖它',
+  OWNS_FEATURE_REQUIREMENT_CHANGED: '你负责这个 Feature',
+};
+
+export const timelineKindLabel: Record<string, string> = {
+  COMMIT: '提交',
+  MERGE: '合入',
+  PROGRESS: '进度',
+  REQUIREMENT: '需求变更',
+  IMPACT: '上游影响',
 };
 
 export function changeKindLabel(kind: string, status: string): string {

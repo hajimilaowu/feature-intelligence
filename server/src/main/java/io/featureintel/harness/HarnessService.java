@@ -24,6 +24,10 @@ import io.featureintel.impact.ImpactText;
 import io.featureintel.impact.NotificationService;
 import io.featureintel.impact.NotificationStatus;
 import io.featureintel.impact.Views;
+import io.featureintel.progress.ProgressEntry;
+import io.featureintel.progress.ProgressService;
+import io.featureintel.progress.RequirementChange;
+import io.featureintel.progress.RequirementService;
 import io.featureintel.shared.NotFoundException;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
@@ -42,6 +46,8 @@ public class HarnessService {
     static final Set<String> EVENTS = Set.of("SessionStart", "PostToolUse", "Stop", "SessionEnd");
     private static final int MAX_FILES_PER_EVENT = 50;
     private static final int CONTEXT_IMPACTS = 5;
+    private static final int CONTEXT_PROGRESS = 3;
+    private static final int CONTEXT_REQUIREMENTS = 3;
     private static final int MAX_LISTED_IMPACTS = 20;
 
     private final JdbcClient jdbc;
@@ -52,11 +58,15 @@ public class HarnessService {
     private final OwnershipService ownership;
     private final PersonService people;
     private final NotificationService notifications;
+    private final ProgressService progress;
+    private final RequirementService requirements;
 
     HarnessService(JdbcClient jdbc, GitQueries git, ProjectService projects, BranchContextService contexts,
                    FeatureService features, OwnershipService ownership, PersonService people,
-                   NotificationService notifications) {
+                   NotificationService notifications, ProgressService progress, RequirementService requirements) {
         this.notifications = notifications;
+        this.progress = progress;
+        this.requirements = requirements;
         this.jdbc = jdbc;
         this.git = git;
         this.projects = projects;
@@ -171,8 +181,75 @@ public class HarnessService {
 
     private String render(Resolved r, Long personId) {
         String impacts = personId == null ? "" : impactSection(r.project().id(), personId);
-        return ContextRenderer.render(r.ctx(), r.repo().integrationBranches(), lookups(r.project().id(), r.ctx().feature()),
-                impacts);
+        FeatureDetail detail = r.ctx().feature();
+        ContextRenderer.History history = detail == null ? ContextRenderer.History.EMPTY
+                : new ContextRenderer.History(progress.ofFeature(detail.feature().id(), CONTEXT_PROGRESS),
+                requirements.ofFeature(detail.feature().id(), CONTEXT_REQUIREMENTS).stream()
+                        .filter(c -> c.status().equals("ACTIVE")).toList());
+        return ContextRenderer.render(r.ctx(), r.repo().integrationBranches(), lookups(r.project().id(), detail),
+                history, impacts);
+    }
+
+    /** Where a note from an AI tool belongs: the developer's clone, branch, feature and person. */
+    public record NoteRequest(String project, HookRequest.Repo repository, String userEmail, String tool, String featureKey,
+                              String summary, String nextSteps, String blockers, String decisions, String reason,
+                              String requestedBy, String requirementVersion) {
+    }
+
+    public record NoteAnswer(String project, String featureKey, String text, Long id) {
+    }
+
+    /**
+     * The AI tool writes down what was done, what comes next, blockers and decisions, so the next session (in any AI
+     * tool) and the people who depend on this feature see where it stands without asking.
+     */
+    @Transactional
+    public NoteAnswer recordProgress(NoteRequest req) {
+        Resolved r = resolveForNote(req);
+        Long personId = people.byEmail(r.project().id(), req.userEmail()).map(Person::id).orElse(null);
+        Long featureId = r.ctx().feature() == null ? null : r.ctx().feature().feature().id();
+        String email = blank(req.userEmail()) ? null : trim(req.userEmail().trim().toLowerCase(Locale.ROOT), 320);
+        ProgressEntry e = progress.record(new ProgressService.Origin(r.project().id(), featureId, personId, r.repo().id(),
+                        r.branch(), email, trim(req.tool(), 40)),
+                new ProgressService.NewEntry(req.summary(), req.nextSteps(), req.blockers(), req.decisions()));
+        String where = e.featureKey() != null ? e.featureKey() + " " + e.featureName()
+                : "分支 " + r.branch() + "（还没关联 Feature，推送并扫描后会自动补上）";
+        return new NoteAnswer(r.project().key(), e.featureKey(), "已记录进度 #" + e.id() + "：" + where, e.id());
+    }
+
+    /**
+     * A requirement change the developer confirmed in their AI tool. It goes on the feature's history, and the owners of
+     * features that depend on it are notified.
+     */
+    @Transactional
+    public NoteAnswer recordRequirementChange(NoteRequest req) {
+        Resolved r = resolveForNote(req);
+        String featureKey = !blank(req.featureKey()) ? req.featureKey().trim()
+                : r.ctx().feature() != null ? r.ctx().feature().feature().key() : null;
+        if (featureKey == null) {
+            throw new BadRequestException("当前分支没有关联 Feature，请在 featureKey 里写明是哪个 Feature 的需求变了");
+        }
+        Long personId = people.byEmail(r.project().id(), req.userEmail()).map(Person::id).orElse(null);
+        RequirementChange c = requirements.record(r.project().key(), featureKey.toUpperCase(Locale.ROOT),
+                new RequirementService.NewChange(req.summary(), req.reason(), req.requestedBy(), req.requirementVersion()),
+                personId, "HARNESS", trim(req.tool(), 40));
+        int told = notifications.countForRequirement(c.id());
+        String text = "已记录 " + c.featureKey() + " 的需求变更 #" + c.id() + "：" + c.summary()
+                + (c.requirementVersion() == null ? "" : "（需求版本更新为 " + c.requirementVersion() + "）")
+                + (told == 0 ? "。没有其他 Feature 依赖它，没有通知别人。" : "。已通知 " + told + " 位相关负责人。");
+        return new NoteAnswer(r.project().key(), c.featureKey(), text, c.id());
+    }
+
+    private Resolved resolveForNote(NoteRequest req) {
+        if (req == null || req.repository() == null || blank(req.repository().root())) {
+            throw new BadRequestException("repository.root is required");
+        }
+        Object resolved = resolve(new HookRequest(blank(req.tool()) ? "cli" : req.tool(), "Note", "note", req.project(),
+                req.repository(), req.userEmail(), null, null, null, null, null));
+        if (resolved instanceof HookResponse unknown) {
+            throw new BadRequestException(unknown.message());
+        }
+        return (Resolved) resolved;
     }
 
     /**
@@ -324,12 +401,16 @@ public class HarnessService {
         CodeRepository repo = git.repository(repositoryId);
         Project project = projects.getById(projectId);
         List<String> branches = jdbc.sql("""
-                        select distinct branch_name from harness_session
+                        select branch_name from harness_session
+                        where repository_id = ? and feature_id is null and branch_name is not null
+                        union
+                        select branch_name from feature_progress
                         where repository_id = ? and feature_id is null and branch_name is not null""")
-                .param(repositoryId).query(String.class).list();
+                .params(repositoryId, repositoryId).query(String.class).list();
         for (String branch : branches) {
             BranchContext ctx = contexts.resolve(project.key(), repo.name(), branch);
             if (ctx.feature() != null) {
+                linked += progress.linkBranch(repositoryId, branch, ctx.feature().feature().id());
                 linked += jdbc.sql("""
                                 update harness_session set feature_id = ?, version = version + 1
                                 where repository_id = ? and branch_name = ? and feature_id is null""")
@@ -337,12 +418,16 @@ public class HarnessService {
             }
         }
         List<String> emails = jdbc.sql("""
-                        select distinct user_email from harness_session
+                        select user_email from harness_session
+                        where project_id = ? and person_id is null and user_email is not null
+                        union
+                        select user_email from feature_progress
                         where project_id = ? and person_id is null and user_email is not null""")
-                .param(projectId).query(String.class).list();
+                .params(projectId, projectId).query(String.class).list();
         for (String email : emails) {
             Optional<Person> person = people.resolveOwnerReference(projectId, email);
             if (person.isPresent()) {
+                linked += progress.linkPerson(projectId, email, person.get().id());
                 linked += jdbc.sql("""
                                 update harness_session set person_id = ?, version = version + 1
                                 where project_id = ? and user_email = ? and person_id is null""")

@@ -14,6 +14,8 @@ import io.featureintel.impact.NotificationService;
 import io.featureintel.impact.NotificationStatus;
 import io.featureintel.impact.Views;
 import io.featureintel.people.PersonService;
+import io.featureintel.progress.ProgressService;
+import io.featureintel.progress.RequirementService;
 import io.featureintel.project.BusinessDomain;
 import io.featureintel.project.Project;
 import io.featureintel.project.ProjectService;
@@ -70,9 +72,15 @@ public class DemoBootstrapService {
     private final CiStatusService ci;
     private final NotificationService notifications;
 
+    private final ProgressService progress;
+    private final RequirementService requirements;
+
     DemoBootstrapService(ProjectService projects, RepositoryService repositories, ScanService scans, FeatureService features,
                          PersonService people, GitQueries git, DemoProperties properties, JdbcClient jdbc,
-                         CiStatusService ci, NotificationService notifications) {
+                         CiStatusService ci, NotificationService notifications, ProgressService progress,
+                         RequirementService requirements) {
+        this.progress = progress;
+        this.requirements = requirements;
         this.projects = projects;
         this.repositories = repositories;
         this.scans = scans;
@@ -146,6 +154,7 @@ public class DemoBootstrapService {
             }
         }
         simulateRecentActivity(project, repoPaths.get("platform"), base);
+        simulateProgressNotes(project);
         return new DemoSummary(PROJECT_KEY, reports, features.list(project.id()).size());
     }
 
@@ -163,6 +172,9 @@ public class DemoBootstrapService {
 
         long zhao = people.resolveOwnerReference(project.id(), "zhao.lei@demo.local").orElseThrow().id();
         for (Views.NotificationView n : notifications.list(project.id(), zhao, NotificationStatus.PENDING, 50)) {
+            if (n.change() == null) {
+                continue;
+            }
             if (n.change().sha().equals(activity.limitChange())) {
                 notifications.transition(n.id(), NotificationStatus.RESOLVED, "已核对：授信检查只读额度余额，这次改动不影响授信。", zhao, null);
             } else if (n.change().sha().equals(activity.ruleEngineMerge())) {
@@ -173,6 +185,28 @@ public class DemoBootstrapService {
         String revert = DemoRepositoryGenerator.revert(platform, activity.limitChange(), base);
         ci.record(platformId, revert, "build", "success", null);
         scans.scan(platformId);
+    }
+
+    /**
+     * What developers' AI tools would have written down: progress notes (one with a blocker) and a requirement change of
+     * the rule engine, which notifies the owners of the features that depend on it. All fictional.
+     */
+    private void simulateProgressNotes(Project project) {
+        note(project, "FT-003", "li.na", "交易台账对账查询接口完成，支持按交易日和对手方筛选", "补分页和导出", null,
+                "对账按交易日切分，不跨日合并");
+        note(project, "FT-008", "huang.li", "额度预警规则草稿完成，阈值先按 80% 配置", "接入授信检查",
+                "等授信组确认预警阈值口径", null);
+        long chen = people.resolveOwnerReference(project.id(), "chen.jie@demo.local").orElseThrow().id();
+        requirements.record(PROJECT_KEY, "FT-005", new RequirementService.NewChange("规则支持按币种分别生效",
+                "外币交易需要单独的校验规则", "产品 王芳", "v2.1"), chen, "HARNESS", "demo");
+    }
+
+    private void note(Project project, String featureKey, String person, String summary, String next, String blockers,
+                      String decisions) {
+        long personId = people.resolveOwnerReference(project.id(), person + "@demo.local").orElseThrow().id();
+        progress.record(new ProgressService.Origin(project.id(), features.get(project.id(), featureKey).id(), personId,
+                        null, null, person + "@demo.local", "demo"),
+                new ProgressService.NewEntry(summary, next, blockers, decisions));
     }
 
     public List<CodeRepository> repositories() {

@@ -7,6 +7,9 @@ import type {
   Feature,
   FeatureDetail,
   FeatureMap,
+  FeatureStage,
+  FeatureTimeline,
+  RequirementChange,
   NotificationStatus,
   NotificationTransition,
   LookupResult,
@@ -115,5 +118,22 @@ export const api = {
     }),
   lookupExamples: (project: string) => request<string[]>(`/api/v1/projects/${p(project)}/lookup/examples`),
   testPlan: (eventId: number) => request<TestPlan>(`/api/v1/changes/${eventId}/tests`),
+  timeline: (project: string, key: string) =>
+    request<FeatureTimeline>(`/api/v1/projects/${p(project)}/features/${p(key)}/timeline`),
+  featureStages: (project: string) => request<Record<string, FeatureStage>>(`/api/v1/projects/${p(project)}/feature-stages`),
+  recordRequirementChange: (
+    project: string,
+    key: string,
+    change: { summary: string; reason?: string; requestedBy?: string; requirementVersion?: string },
+  ) =>
+    request<RequirementChange>(`/api/v1/projects/${p(project)}/features/${p(key)}/requirement-changes`, {
+      method: 'POST',
+      body: JSON.stringify(change),
+    }),
+  retractRequirementChange: (id: number, note: string) =>
+    request<RequirementChange>(`/api/v1/requirement-changes/${id}/retract`, {
+      method: 'POST',
+      body: JSON.stringify({ note }),
+    }),
   bootstrapDemo: () => request<unknown>('/api/v1/demo/bootstrap', { method: 'POST' }),
 };

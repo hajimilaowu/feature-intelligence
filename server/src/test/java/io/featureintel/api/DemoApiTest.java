@@ -274,8 +274,14 @@ class DemoApiTest {
         List<JsonNode> mine = list(call("GET", "/api/v1/projects/fintrade/notifications?recipient=" + zhao, null).body());
         assertThat(mine).extracting(n -> n.get("status").asString())
                 .contains("PENDING", "RESOLVED", "IN_PROGRESS");
-        JsonNode reverted = mine.stream().filter(n -> n.get("change").get("kind").asString().equals("REVERT")).findFirst().orElseThrow();
+        JsonNode reverted = mine.stream().filter(n -> n.get("change").isObject())
+                .filter(n -> n.get("change").get("kind").asString().equals("REVERT")).findFirst().orElseThrow();
         assertThat(reverted.get("reasons").get(0).get("kind").asString()).isEqualTo("HANDLED_CHANGE_REVERTED");
+        // zhao owns 授信 (FT-007), which depends on the rule engine whose requirement changed in the demo.
+        assertThat(mine).filteredOn(n -> n.get("requirement").isObject()).singleElement().satisfies(n -> {
+            assertThat(n.get("requirement").get("featureKey").asString()).isEqualTo("FT-005");
+            assertThat(n.get("reasons").get(0).get("kind").asString()).isEqualTo("DEPENDS_ON_CHANGED_REQUIREMENT");
+        });
 
         // Open notifications about the reverted change were closed by the system.
         long zhang = personId("zhang.wei");
@@ -284,6 +290,22 @@ class DemoApiTest {
         assertThat(closed.get("note").asString()).contains("已被回滚");
         List<JsonNode> history = list(call("GET", "/api/v1/notifications/" + closed.get("id").asLong() + "/history", null).body());
         assertThat(history.getLast().get("actor").asString()).isEqualTo("SYSTEM");
+    }
+
+    @Test
+    void featureTimelineShowsProgressRequirementChangesAndStage() throws Exception {
+        Response r = call("GET", "/api/v1/projects/fintrade/features/FT-008/timeline", null);
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.body().get("stage").get("blockers").asString()).contains("预警阈值");
+        List<JsonNode> events = list(r.body().get("events"));
+        assertThat(events).extracting(e -> e.get("kind").asString()).contains("PROGRESS");
+
+        List<JsonNode> ruleEngine = list(call("GET", "/api/v1/projects/fintrade/features/FT-005/timeline", null).body().get("events"));
+        assertThat(ruleEngine).extracting(e -> e.get("kind").asString()).contains("REQUIREMENT", "MERGE");
+
+        JsonNode stages = call("GET", "/api/v1/projects/fintrade/feature-stages", null).body();
+        assertThat(stages.get("FT-008").get("code").asString()).isNotBlank();
+        assertThat(stages.size()).isGreaterThanOrEqualTo(9);
     }
 
     @Test

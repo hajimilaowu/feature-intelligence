@@ -3,6 +3,7 @@ import { api } from '../api';
 import type { FeatureDetail, PersonRef } from '../types';
 import { branchKindLabel, branchStage } from '../labels';
 import { ConfirmationBadge, StatusBadge } from './Badges';
+import { FeatureTimeline } from './FeatureTimeline';
 
 interface Props {
   project: string;
@@ -76,6 +77,9 @@ export function FeatureDetailPanel({ project, featureKey, people, onClose, onCha
       ) : (
         <p className="muted">暂无负责人</p>
       )}
+
+      <h4>进展</h4>
+      <FeatureTimeline project={project} featureKey={f.key} />
 
       <h4>关联分支</h4>
       {detail.branches.length === 0 ? (

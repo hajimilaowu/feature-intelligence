@@ -181,3 +181,18 @@ a.button {
 .inline-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .inline-form input { font: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-width: 200px; }
 @media (max-width: 600px) { .find-form { flex-direction: column; } .find-form button { padding: 10px; } }
+
+/* Feature stage and timeline */
+.stage-not_started { background: #eef0f3; color: var(--muted); }
+.stage-in_development { background: var(--accent-soft); color: var(--accent); }
+.stage-partly_integrated { background: var(--warn-soft); color: var(--warn); }
+.stage-integrated, .stage-done { background: var(--ok-soft); color: var(--ok); }
+.stage-archived { background: #eef0f3; color: var(--muted); }
+.timeline .actions { margin: 8px 0; }
+.timeline .events { list-style: none; padding: 0; margin: 0; max-height: 420px; overflow-y: auto; }
+.timeline .event { padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.timeline .event .detail { margin-top: 2px; }
+.timeline .event-requirement .badge { background: var(--warn-soft); color: var(--warn); }
+.timeline .event-progress .badge { background: var(--accent-soft); color: var(--accent); }
+.timeline .note-form input { width: 100%; }
+.struck { text-decoration: line-through; }

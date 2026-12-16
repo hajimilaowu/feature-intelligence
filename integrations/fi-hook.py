@@ -24,8 +24,13 @@ See and follow up on changes others merged that affect you (impact notifications
     python3 fi-hook.py impacts --set 12 resolved --note "adapted the rounding call"
     python3 fi-hook.py impacts --set 13 ignored --note "only touches the report job"
 
-``install`` also makes these available inside the AI tool: the MCP tools ``find_owner``, ``list_impacts`` and
-``update_impact``, and the ``/who`` and ``/impacts`` commands for Claude Code, Codex and OpenCode
+Write down progress and requirement changes (the AI tool does this for you through the MCP tools):
+
+    python3 fi-hook.py progress "对账单列表接口完成" --next "补分页" --blockers "等 fx-quote 的新字段"
+    python3 fi-hook.py requirement "对账单增加币种筛选" --reason "客户要求" --by "产品 王芳" --version v1.2
+
+``install`` also makes these available inside the AI tool: the MCP tools ``find_owner``, ``list_impacts``,
+``update_impact``, ``record_progress`` and ``record_requirement_change``, and the ``/who`` and ``/impacts`` commands for Claude Code, Codex and OpenCode
 (``--no-agent-tools`` skips that). New AI sessions also start with your open impact notifications in their context. ``--chat <handle>`` saves your own work-chat
 handle, so colleagues who look you up see how to message you.
 
@@ -59,7 +64,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 HOME_DIR = Path(os.environ.get("FI_HOME", Path.home() / ".feature-intelligence"))
 CONFIG_NAME = "feature-intelligence.json"
 MARKER = "fi-hook.py"
@@ -666,6 +671,89 @@ UPDATE_IMPACT_TOOL = {
 }
 
 
+RECORD_PROGRESS_TOOL = {
+    "name": "record_progress",
+    "title": "记录开发进度 / Record progress",
+    "description": (
+        "Write a short progress note for the feature on the current branch: what was done, what comes next, what "
+        "blocks, and key decisions. Call it after finishing a meaningful piece of work or when the developer wraps up, "
+        "so the next session (in any AI tool) and colleagues who depend on this feature see where it stands. A few "
+        "sentences each; never paste the conversation or code."),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "summary": {"type": "string", "description": "What was done, in one to three sentences."},
+            "next_steps": {"type": "string", "description": "What comes next. Optional."},
+            "blockers": {"type": "string", "description": "What blocks progress and on whom it waits. Optional."},
+            "decisions": {"type": "string", "description": "Key design or business decisions made. Optional."},
+            "directory": {"type": "string", "description": "Absolute path of the repository. Optional."},
+        },
+        "required": ["summary"],
+    },
+}
+
+RECORD_REQUIREMENT_TOOL = {
+    "name": "record_requirement_change",
+    "title": "记录需求变更 / Record a requirement change",
+    "description": (
+        "Record that a feature's requirement changed: what changed, why, and who asked. Only call it after the "
+        "developer confirmed the wording. Owners of features that depend on this one are notified. Defaults to the "
+        "feature of the current branch."),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "summary": {"type": "string", "description": "What changed in the requirement, in one or two sentences."},
+            "reason": {"type": "string", "description": "Why it changed. Optional."},
+            "requested_by": {"type": "string", "description": "Who asked for it (e.g. 产品 王芳, customer). Optional."},
+            "requirement_version": {"type": "string", "description": "New requirement version, if there is one."},
+            "feature_key": {"type": "string", "description": "Feature id, e.g. PAY-201. Optional."},
+            "directory": {"type": "string", "description": "Absolute path of the repository. Optional."},
+        },
+        "required": ["summary"],
+    },
+}
+
+
+def record_progress(cwd: str, summary: str, next_steps: str | None = None, blockers: str | None = None,
+                    decisions: str | None = None, tool: str = "cli") -> tuple[bool, str]:
+    return server_call(cwd, "/api/v1/harness/progress",
+                       {"userEmail": git(cwd, "config", "user.email"), "tool": tool, "summary": summary,
+                        "nextSteps": next_steps, "blockers": blockers, "decisions": decisions})
+
+
+def record_requirement(cwd: str, summary: str, reason: str | None = None, requested_by: str | None = None,
+                       version: str | None = None, feature: str | None = None, tool: str = "cli") -> tuple[bool, str]:
+    return server_call(cwd, "/api/v1/harness/requirement-changes",
+                       {"userEmail": git(cwd, "config", "user.email"), "tool": tool, "summary": summary,
+                        "reason": reason, "requestedBy": requested_by, "requirementVersion": version,
+                        "featureKey": feature})
+
+
+def text_arg(arguments: dict, key: str) -> str | None:
+    value = arguments.get(key)
+    return value.strip() or None if isinstance(value, str) else None
+
+
+def cmd_progress(args: argparse.Namespace) -> int:
+    summary = " ".join(args.summary).strip()
+    if not summary:
+        print("写一句做完了什么：fi-hook.py progress \"对账单列表接口完成\" --next \"补分页\"", file=sys.stderr)
+        return 1
+    ok, text = record_progress(os.getcwd(), summary, args.next, args.blockers, args.decisions)
+    print(text, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
+
+
+def cmd_requirement(args: argparse.Namespace) -> int:
+    summary = " ".join(args.summary).strip()
+    if not summary:
+        print("写一句需求改了什么：fi-hook.py requirement \"增加币种筛选\" --reason \"客户要求\"", file=sys.stderr)
+        return 1
+    ok, text = record_requirement(os.getcwd(), summary, args.reason, args.by, args.version, args.feature)
+    print(text, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
+
+
 def server_call(cwd: str, path: str, payload: dict) -> tuple[bool, str]:
     """POSTs to the server and returns (ok, text to show)."""
     config = load_config(cwd)
@@ -739,7 +827,8 @@ def mcp_response(message: dict, cwd: str) -> dict | None:
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": [FIND_OWNER_TOOL, LIST_IMPACTS_TOOL, UPDATE_IMPACT_TOOL]}
+        result = {"tools": [FIND_OWNER_TOOL, LIST_IMPACTS_TOOL, UPDATE_IMPACT_TOOL, RECORD_PROGRESS_TOOL,
+                            RECORD_REQUIREMENT_TOOL]}
     elif method == "tools/call":
         arguments = params.get("arguments") or {}
         name = params.get("name")
@@ -758,6 +847,18 @@ def mcp_response(message: dict, cwd: str) -> dict | None:
                 ok, text = False, "id and status are required"
             else:
                 ok, text = update_impact(where, int(raw_id), status, note if isinstance(note, str) else None)
+        elif name in (RECORD_PROGRESS_TOOL["name"], RECORD_REQUIREMENT_TOOL["name"]):
+            summary = text_arg(arguments, "summary")
+            if not summary:
+                ok, text = False, "summary is required"
+            elif name == RECORD_PROGRESS_TOOL["name"]:
+                ok, text = record_progress(where, summary, text_arg(arguments, "next_steps"),
+                                           text_arg(arguments, "blockers"), text_arg(arguments, "decisions"), "mcp")
+            else:
+                ok, text = record_requirement(where, summary, text_arg(arguments, "reason"),
+                                              text_arg(arguments, "requested_by"),
+                                              text_arg(arguments, "requirement_version"),
+                                              text_arg(arguments, "feature_key"), "mcp")
         else:
             return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": "Unknown tool"}}
         result = {"content": [{"type": "text", "text": text}], "isError": not ok}
@@ -1009,7 +1110,18 @@ def main(argv: list[str]) -> int:
     impacts.add_argument("--set", nargs=2, metavar=("ID", "STATUS"),
                          help="move notification ID to in_progress, resolved, ignored or pending")
     impacts.add_argument("--note", help="how it was handled (needed for resolved and ignored)")
-    sub.add_parser("mcp", help="run the MCP server that gives AI tools the find_owner and impact tools")
+    prog = sub.add_parser("progress", help="write a progress note for the feature on the current branch")
+    prog.add_argument("summary", nargs="*", help="what was done")
+    prog.add_argument("--next", help="what comes next")
+    prog.add_argument("--blockers", help="what blocks, and on whom it waits")
+    prog.add_argument("--decisions", help="key decisions made")
+    req = sub.add_parser("requirement", help="record a requirement change of the current branch's feature")
+    req.add_argument("summary", nargs="*", help="what changed in the requirement")
+    req.add_argument("--reason", help="why it changed")
+    req.add_argument("--by", help="who asked for it")
+    req.add_argument("--version", help="new requirement version")
+    req.add_argument("--feature", help="feature id, when not the current branch's")
+    sub.add_parser("mcp", help="run the MCP server that gives AI tools the find_owner, impact and progress tools")
     sub.add_parser("version")
     args = parser.parse_args(argv)
 
@@ -1030,6 +1142,10 @@ def main(argv: list[str]) -> int:
         return cmd_context(args)
     if args.command == "who":
         return cmd_who(args)
+    if args.command == "progress":
+        return cmd_progress(args)
+    if args.command == "requirement":
+        return cmd_requirement(args)
     if args.command == "impacts":
         return cmd_impacts(args)
     if args.command == "mcp":

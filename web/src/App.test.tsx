@@ -173,9 +173,65 @@ const notification: ChangeNotification = {
     },
   ],
   change,
+  requirement: null,
   createdAt: '2026-12-13T08:01:00Z',
   updatedAt: '2026-12-13T08:01:00Z',
   version: 3,
+};
+
+const requirementNotification: ChangeNotification = {
+  ...notification,
+  id: 8,
+  reasons: [
+    {
+      kind: 'DEPENDS_ON_CHANGED_REQUIREMENT',
+      featureKey: 'FT-001',
+      featureName: '互换交易',
+      modules: [],
+      files: [],
+      branch: null,
+      confirmation: 'CONFIRMED',
+      detail: '你的 FT-001 依赖 FT-005，它的需求变了',
+    },
+  ],
+  change: null,
+  requirement: {
+    id: 3,
+    projectId: 1,
+    featureId: 5,
+    featureKey: 'FT-005',
+    featureName: '规则引擎',
+    summary: '规则支持按币种生效',
+    reason: '监管要求',
+    requestedBy: '产品 王芳',
+    requirementVersion: 'v2',
+    recordedByPersonId: 2,
+    recordedByName: '李娜',
+    source: 'HARNESS',
+    tool: 'mcp',
+    status: 'ACTIVE',
+    retractNote: null,
+    createdAt: '2026-12-15T08:00:00Z',
+    version: 0,
+  },
+};
+
+const timeline = {
+  featureKey: 'FT-001',
+  featureName: '互换交易',
+  stage: {
+    code: 'IN_DEVELOPMENT',
+    label: '开发中',
+    detail: '1 个分支上有 3 个提交还没合入',
+    blockers: '等规则引擎的新接口',
+    openImpacts: 1,
+    lastActivityAt: '2026-12-15T09:00:00Z',
+  },
+  events: [
+    { at: '2026-12-15T09:00:00Z', kind: 'PROGRESS', title: '估值接口完成', detail: '下一步：补对账', person: '张伟', status: 'BLOCKED', ref: '11' },
+    { at: '2026-12-14T09:00:00Z', kind: 'REQUIREMENT', title: '增加提前终止', detail: '原因：客户要求', person: '张伟', status: 'ACTIVE', ref: '4' },
+    { at: '2026-12-13T09:00:00Z', kind: 'COMMIT', title: 'FT-001 swap pricing', detail: 'platform · abc1234', person: '张伟', status: null, ref: 'abc1234' },
+  ],
 };
 
 type Handler = (url: string, init?: RequestInit) => unknown;
@@ -204,6 +260,9 @@ function defaultHandler(url: string, init?: RequestInit): unknown {
   if (url === '/api/v1/projects') return [{ id: 1, key: 'fintrade', name: '金融交易系统（演示）', description: null }];
   if (url === '/api/v1/projects/fintrade/map') return map;
   if (url === '/api/v1/projects/fintrade/features/FT-001') return detail;
+  if (url === '/api/v1/projects/fintrade/features/FT-001/timeline') return timeline;
+  if (url === '/api/v1/projects/fintrade/feature-stages') return { 'FT-001': timeline.stage };
+  if (url === '/api/v1/projects/fintrade/features/FT-001/requirement-changes' && init?.method === 'POST') return {};
   if (url === '/api/v1/projects/fintrade/features?owner=1') return [detail.feature];
   if (url === '/api/v1/projects/fintrade/repositories')
     return [{ id: 1, name: 'platform', integrationBranches: ['develop'], lastScannedAt: '2026-12-14T10:00:00Z' }];
@@ -333,6 +392,51 @@ describe('App', () => {
     const changes = screen.getByRole('region', { name: '最近合入集成分支的变更' });
     expect(within(changes).getAllByText(/develop/).length).toBeGreaterThan(0);
     expect(within(changes).getByText('1 人，1 条未处理')).toBeInTheDocument();
+  });
+
+  it('shows where a feature stands and lets anyone record a requirement change', async () => {
+    const calls = mockFetch(defaultHandler);
+    render(<App />);
+    await openMap();
+    const card = await screen.findByRole('button', { name: 'FT-001 互换交易' });
+    expect(await within(card).findByText('开发中')).toBeInTheDocument();
+    expect(within(card).getByText('有卡点')).toBeInTheDocument();
+    await userEvent.click(card);
+    const panel = await screen.findByRole('region', { name: 'FT-001 详情' });
+    const progress = await within(panel).findByLabelText('进展');
+    expect(within(progress).getByText('估值接口完成')).toBeInTheDocument();
+    expect(within(progress).getByText('卡点：等规则引擎的新接口')).toBeInTheDocument();
+    expect(within(progress).getByText('增加提前终止')).toBeInTheDocument();
+
+    await userEvent.click(within(progress).getByRole('button', { name: '需求变更' }));
+    expect(within(progress).queryByText('估值接口完成')).not.toBeInTheDocument();
+
+    await userEvent.click(within(progress).getByRole('button', { name: '记录需求变更' }));
+    await userEvent.type(within(progress).getByRole('textbox', { name: /需求改了什么/ }), '支持部分提前终止');
+    await userEvent.type(within(progress).getByRole('textbox', { name: '原因' }), '客户要求');
+    await userEvent.click(within(progress).getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.url === '/api/v1/projects/fintrade/features/FT-001/requirement-changes' && c.method === 'POST')).toBe(true),
+    );
+    const post = calls.find((c) => c.url.endsWith('/requirement-changes') && c.method === 'POST')!;
+    expect(JSON.parse(post.body ?? '{}')).toEqual({ summary: '支持部分提前终止', reason: '客户要求' });
+  });
+
+  it('shows requirement-change notifications next to merged changes', async () => {
+    mockFetch((url, init) =>
+      url === '/api/v1/projects/fintrade/notifications?recipient=1' || url === '/api/v1/projects/fintrade/notifications'
+        ? [requirementNotification, notification]
+        : defaultHandler(url, init),
+    );
+    localStorage.setItem('fi.me', '1');
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: '变更通知中心' }));
+    const list = await screen.findByRole('list', { name: '变更通知' });
+    const card = within(list).getByRole('listitem', { name: /FT-005 需求变更：规则支持按币种生效/ });
+    expect(within(card).getByText('需求变更')).toBeInTheDocument();
+    expect(within(card).getByText(/提出人 产品 王芳/)).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: '建议跑的测试' })).not.toBeInTheDocument();
+    expect(within(list).getByRole('listitem', { name: /通知 Merge branch/ })).toBeInTheDocument();
   });
 
   it('needs a reason to ignore a notification and sends the version it was based on', async () => {

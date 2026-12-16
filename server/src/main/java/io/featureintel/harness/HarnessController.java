@@ -95,6 +95,18 @@ class HarnessController {
                 request.note());
     }
 
+    /** A progress note written by the developer's AI tool (done, next, blockers, decisions). */
+    @PostMapping("/harness/progress")
+    HarnessService.NoteAnswer progress(@RequestBody HarnessService.NoteRequest request) {
+        return harness.recordProgress(request);
+    }
+
+    /** A requirement change the developer confirmed in their AI tool. */
+    @PostMapping("/harness/requirement-changes")
+    HarnessService.NoteAnswer requirementChange(@RequestBody HarnessService.NoteRequest request) {
+        return harness.recordRequirementChange(request);
+    }
+
     /**
      * AI sessions are a developer's own working history. With sign-in on, each person sees only their own, so the
      * product never becomes a way to watch how others work.

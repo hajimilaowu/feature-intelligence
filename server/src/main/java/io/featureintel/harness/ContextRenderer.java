@@ -3,6 +3,8 @@ package io.featureintel.harness;
 import io.featureintel.feature.BranchContext;
 import io.featureintel.feature.FeatureDetail;
 import io.featureintel.git.BranchKind;
+import io.featureintel.progress.ProgressEntry;
+import io.featureintel.progress.RequirementChange;
 
 import java.util.List;
 import java.util.Map;
@@ -18,10 +20,24 @@ final class ContextRenderer {
     record Lookups(String featureOwner, Map<Long, String> maintainerByModule, Map<String, String> ownerByFeatureKey) {
     }
 
+    /** What earlier sessions wrote down about the feature, newest first. */
+    record History(List<ProgressEntry> progress, List<RequirementChange> requirements) {
+        static final History EMPTY = new History(List.of(), List.of());
+    }
+
+    static final String RECORDING = """
+
+            ### 记录进度和需求变更
+            完成一段有意义的工作后（或开发者准备结束时），用 feature-intelligence 的 `record_progress` 工具写一条简短进度：\
+            做完了什么、下一步、卡在哪里、做了哪些关键决定。这样下次会话（换 AI 工具也一样）和依赖这个 Feature 的人都能直接看到进展。\
+            如果开发者说需求变了（谁提的、改了什么、为什么），先和开发者确认，再用 `record_requirement_change` 记录，\
+            系统会通知依赖这个 Feature 的负责人。只写摘要，不要粘贴对话原文或代码。
+            """;
+
     private ContextRenderer() {
     }
 
-    private static String body(BranchContext ctx, List<String> integrationBranches, Lookups lookups) {
+    private static String body(BranchContext ctx, List<String> integrationBranches, Lookups lookups, History history) {
         StringBuilder out = new StringBuilder();
         out.append("## Feature Intelligence 上下文\n\n");
         String integration = String.join("、", integrationBranches);
@@ -45,6 +61,7 @@ final class ContextRenderer {
                 out.append("\n当前分支还没有关联 Feature。把分支命名为 `feature/<编号>-<说明>`（例如 `feature/FT-123-limit-check`），")
                         .append("系统就能自动关联功能地图。\n");
             }
+            out.append(RECORDING);
             return out.toString();
         }
 
@@ -105,6 +122,37 @@ final class ContextRenderer {
             detail.dependedBy().stream().limit(MAX_ITEMS).forEach(d -> out.append("- ").append(d.featureKey()).append(" ")
                     .append(d.featureName()).append(owner(lookups, d.featureKey())).append("\n"));
         }
+        if (!history.requirements().isEmpty()) {
+            out.append("\n最近记录的需求变更（以这些为准，和代码不一致时提醒开发者）：\n");
+            history.requirements().forEach(c -> {
+                out.append("- ").append(day(c.createdAt())).append(" ").append(oneLine(c.summary()));
+                if (c.reason() != null) {
+                    out.append("（原因：").append(oneLine(c.reason())).append("）");
+                }
+                if (c.requirementVersion() != null) {
+                    out.append("，需求版本 ").append(c.requirementVersion());
+                }
+                out.append("\n");
+            });
+        }
+        if (!history.progress().isEmpty()) {
+            out.append("\n最近的开发进度（接着上次继续）：\n");
+            history.progress().forEach(p -> {
+                out.append("- ").append(day(p.createdAt()));
+                if (p.personName() != null) {
+                    out.append(" ").append(p.personName());
+                }
+                out.append("：").append(oneLine(p.summary()));
+                if (p.nextSteps() != null) {
+                    out.append("；下一步：").append(oneLine(p.nextSteps()));
+                }
+                if (p.blockers() != null) {
+                    out.append("；卡点：").append(oneLine(p.blockers()));
+                }
+                out.append("\n");
+            });
+        }
+        out.append(RECORDING);
         return out.toString();
     }
 
@@ -114,16 +162,21 @@ final class ContextRenderer {
     }
 
     static String render(BranchContext ctx, List<String> integrationBranches, Lookups lookups) {
-        return render(ctx, integrationBranches, lookups, "");
+        return render(ctx, integrationBranches, lookups, History.EMPTY, "");
     }
 
     /**
      * The feature context followed by the developer's open impact notifications. The notifications are what the
      * developer must act on, so they always fit: the feature context is shortened first.
      */
-    static String render(BranchContext ctx, List<String> integrationBranches, Lookups lookups, String impacts) {
+    static String render(BranchContext ctx, List<String> integrationBranches, Lookups lookups, History history,
+                         String impacts) {
         String tail = impacts == null || impacts.isBlank() ? "" : "\n" + cap(impacts, MAX_IMPACT_CHARS);
-        return cap(body(ctx, integrationBranches, lookups), MAX_CHARS - tail.length()) + tail;
+        return cap(body(ctx, integrationBranches, lookups, history), MAX_CHARS - tail.length()) + tail;
+    }
+
+    private static String day(java.time.Instant at) {
+        return at == null ? "" : java.time.LocalDate.ofInstant(at, java.time.ZoneId.systemDefault()).toString();
     }
 
     private static String cap(String s, int max) {

@@ -76,6 +76,11 @@ and [docs/PHASE-2.md](docs/PHASE-2.md).
   get a notification with the reason, and each merged change lists the tests worth running. New AI sessions start by
   telling you what still needs you, `/impacts` lists it any time, and you can resolve it from the AI tool; new
   notifications can also go to a Feishu, WeCom, DingTalk or Slack group bot ([details, Chinese](docs/IMPACT-FOLLOW-UP.md)).
+- **Progress and requirement changes:** the AI writes down what was done, what's next and what blocks, and the next
+  session (in any AI tool) picks it up; confirmed requirement changes are recorded and notify dependent features'
+  owners ([details, Chinese](docs/PROGRESS-AND-REQUIREMENTS.md)).
+- **Feature timeline:** progress, requirement changes, merges, upstream impacts and commits on one line per feature,
+  with the stage (in development, partly integrated, integrated) derived instead of maintained.
 - **Feature map:** features grouped by business domain, with module ownership and dependencies.
 - **Sign-in and access:** OIDC (Keycloak, Okta, Entra ID, Authentik, Dex, GitLab…), API tokens stored only as hashes,
   signed GitHub webhooks.
