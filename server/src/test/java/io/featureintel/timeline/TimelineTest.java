@@ -103,6 +103,15 @@ class TimelineTest extends IntegrationTest {
         });
         assertThat(erins.stage().openImpacts()).isEqualTo(1);
 
+        // develop goes to main: the feature is released, nobody had to say so.
+        repo.merge("develop", "main");
+        scans.scan(registered.id());
+        Timeline released = timelines.timeline(projectKey, "FT-002");
+        assertThat(released.stage().code()).isEqualTo("RELEASED");
+        assertThat(released.stage().detail()).contains("main");
+        assertThat(released.events()).filteredOn(e -> e.kind().equals("MERGE")).first()
+                .satisfies(e -> assertThat(e.detail()).contains("已发布到 main"));
+
         features.update(projectKey, "FT-002", new FeatureService.UpdateFeature(null, null, null, FeatureStatus.DONE, null, null), null);
         assertThat(timelines.stages(projectKey).get("FT-002").code()).isEqualTo("DONE");
     }

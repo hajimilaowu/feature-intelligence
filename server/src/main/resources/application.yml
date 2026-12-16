@@ -65,6 +65,9 @@ fi:
     admin-token: ${FI_ADMIN_TOKEN:}
     # Secret of GitHub webhooks; a matching X-Hub-Signature-256 is accepted instead of an API token.
     github-webhook-secret: ${FI_GITHUB_WEBHOOK_SECRET:}
+    # optional: AI-tool requests act as the token's owner when it is a personal token, otherwise as the git email the
+    # client sends. required: handling notifications and writing progress/requirement changes need a personal token.
+    personal-tokens: ${FI_PERSONAL_TOKENS:optional}
     # How people sign in: auto (OIDC when an issuer is set, otherwise off), oidc, or off (demos only).
     login: ${FI_LOGIN:auto}
     oidc:

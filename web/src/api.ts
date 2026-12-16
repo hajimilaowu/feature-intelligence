@@ -8,6 +8,7 @@ import type {
   FeatureDetail,
   FeatureMap,
   FeatureStage,
+  CreatedToken,
   FeatureTimeline,
   RequirementChange,
   NotificationStatus,
@@ -135,5 +136,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ note }),
     }),
+  /** A personal token for the signed-in person's AI tools; shown once. */
+  createMyToken: () => request<CreatedToken>('/api/v1/me/tokens', { method: 'POST', body: '{}' }),
   bootstrapDemo: () => request<unknown>('/api/v1/demo/bootstrap', { method: 'POST' }),
 };

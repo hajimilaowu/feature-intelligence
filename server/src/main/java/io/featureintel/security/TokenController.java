@@ -11,7 +11,8 @@ import java.util.List;
 @RequestMapping("/api/v1/admin/tokens")
 class TokenController {
 
-    record CreateTokenRequest(String name) {
+    /** @param ownerEmail set for a personal token: requests made with it act as this person */
+    record CreateTokenRequest(String name, String ownerEmail) {
     }
 
     private final SecurityProperties properties;
@@ -27,7 +28,7 @@ class TokenController {
     ApiTokenService.CreatedToken create(@RequestHeader(value = "X-Admin-Token", required = false) String admin,
                                         @RequestBody CreateTokenRequest request) {
         check(admin);
-        return tokens.create(request.name());
+        return tokens.create(request.name(), request.ownerEmail());
     }
 
     @GetMapping

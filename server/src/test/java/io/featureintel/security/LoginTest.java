@@ -208,6 +208,34 @@ class LoginTest {
     }
 
     @Test
+    void aSignedInPersonMakesTheirOwnTokenAndTheirAiToolActsAsThem() throws Exception {
+        Browser zhao = signIn("zhao.lei@demo.local", "赵磊");
+        String csrf = zhao.cookie("XSRF-TOKEN");
+        Response created = zhao.send("POST", url("/api/v1/me/tokens"), "{}", "X-XSRF-TOKEN", csrf);
+        assertThat(created.status()).isEqualTo(201);
+        String token = created.json().get("token").asString();
+        long id = created.json().get("info").get("id").asLong();
+        assertThat(created.json().get("info").get("ownerEmail").asString()).isEqualTo("zhao.lei@demo.local");
+        assertThat(list(zhao.send("GET", url("/api/v1/me/tokens"), null).json()))
+                .extracting(t -> t.get("id").asLong()).contains(id);
+
+        // From the laptop: whatever git email is sent, the token speaks for zhao.
+        Browser laptop = new Browser();
+        Response impacts = laptop.send("POST", url("/api/v1/harness/impacts"),
+                "{\"project\":\"fintrade\",\"userEmail\":\"zhang.wei@demo.local\"}", "Authorization", "Bearer " + token);
+        assertThat(impacts.status()).isEqualTo(200);
+        assertThat(impacts.json().get("text").asString()).startsWith("赵磊");
+
+        // Someone else cannot revoke it; zhao can.
+        Browser zhang = signIn("zhang.wei@demo.local", "张伟");
+        assertThat(zhang.send("DELETE", url("/api/v1/me/tokens/" + id), null, "X-XSRF-TOKEN", zhang.cookie("XSRF-TOKEN")).status())
+                .isEqualTo(404);
+        assertThat(zhao.send("DELETE", url("/api/v1/me/tokens/" + id), null, "X-XSRF-TOKEN", csrf).status()).isEqualTo(200);
+        assertThat(laptop.send("POST", url("/api/v1/harness/impacts"), "{\"project\":\"fintrade\"}",
+                "Authorization", "Bearer " + token).status()).isEqualTo(401);
+    }
+
+    @Test
     void someoneWithoutCommitsCanSignInButIsNotAnyoneInTheProject() throws Exception {
         Browser guest = signIn("new.hire@demo.local", "新同事");
         assertThat(guest.send("GET", url("/api/v1/projects/fintrade/map"), null).status()).isEqualTo(200);

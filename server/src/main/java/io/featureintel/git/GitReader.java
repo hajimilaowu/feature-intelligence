@@ -279,6 +279,47 @@ public class GitReader {
         return files;
     }
 
+    /**
+     * For each commit, the first of the given branches whose head contains it. Commits the clone does not have, and
+     * branches it cannot resolve, are skipped.
+     *
+     * @param branchHeads branch name to head sha, in the order to try
+     */
+    public Map<String, String> containingBranch(CodeRepository repository, Collection<String> shas,
+                                                Map<String, String> branchHeads) {
+        if (shas.isEmpty() || branchHeads.isEmpty()) {
+            return Map.of();
+        }
+        return withRepository(repository, Map.of(), (repo, ignored) -> {
+            Map<String, String> result = new LinkedHashMap<>();
+            try (RevWalk walk = new RevWalk(repo)) {
+                Map<String, RevCommit> heads = new LinkedHashMap<>();
+                for (var e : branchHeads.entrySet()) {
+                    try {
+                        heads.put(e.getKey(), walk.parseCommit(ObjectId.fromString(e.getValue())));
+                    } catch (IOException | IllegalArgumentException missing) {
+                        // A head the clone does not have cannot contain anything we can check.
+                    }
+                }
+                for (String sha : shas) {
+                    RevCommit commit;
+                    try {
+                        commit = walk.parseCommit(ObjectId.fromString(sha));
+                    } catch (IOException | IllegalArgumentException missing) {
+                        continue;
+                    }
+                    for (var h : heads.entrySet()) {
+                        if (walk.isMergedInto(commit, h.getValue())) {
+                            result.put(sha, h.getKey());
+                            break;
+                        }
+                    }
+                }
+            }
+            return result;
+        });
+    }
+
     private interface RepoQuery<T> {
         T run(Repository repo, ObjectId head) throws IOException;
     }

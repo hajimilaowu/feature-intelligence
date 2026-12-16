@@ -11,10 +11,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param oidc                the OpenID Connect provider (Keycloak, Authentik, Azure AD, Okta, GitLab, ...)
  * @param githubWebhookSecret the secret set on GitHub webhooks; when set, a valid {@code X-Hub-Signature-256} is
  *                            accepted on webhook endpoints instead of an API token
+ * @param personalTokens      OPTIONAL: AI-tool requests act as the token's owner when it has one, otherwise as the git
+ *                            email the client sends; REQUIRED: acting for a person (handling notifications, writing
+ *                            progress or requirement changes) needs a personal token
  */
 @ConfigurationProperties("fi.security")
 public record SecurityProperties(IngestAuth ingestAuth, String adminToken, Login login, Oidc oidc,
-                                 String githubWebhookSecret) {
+                                 String githubWebhookSecret, PersonalTokens personalTokens) {
+
+    public enum PersonalTokens { OPTIONAL, REQUIRED }
 
     public enum IngestAuth { REQUIRED, OFF }
 
@@ -44,6 +49,9 @@ public record SecurityProperties(IngestAuth ingestAuth, String adminToken, Login
         githubWebhookSecret = blankToNull(githubWebhookSecret);
         if (login == null) {
             login = Login.AUTO;
+        }
+        if (personalTokens == null) {
+            personalTokens = PersonalTokens.OPTIONAL;
         }
         if (oidc == null) {
             oidc = new Oidc(null, null, null, null);

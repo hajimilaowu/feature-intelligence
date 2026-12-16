@@ -51,7 +51,8 @@ public class TimelineService {
         List<Merge> merges = merges(project.id(), feature.key(), branchNames);
         merges.forEach(m -> events.add(new Timeline.Event(m.at(), "MERGE",
                 "合入 " + m.repository() + ":" + m.branch() + "：" + m.title(),
-                (m.sourceBranch() == null ? "" : "来自 " + m.sourceBranch() + "，") + m.sha().substring(0, Math.min(7, m.sha().length())),
+                (m.sourceBranch() == null ? "" : "来自 " + m.sourceBranch() + "，") + m.sha().substring(0, Math.min(7, m.sha().length()))
+                        + (m.releasedBranch() == null ? "" : "，已发布到 " + m.releasedBranch()),
                 m.author(), m.status(), m.sha())));
         commits(project.id(), feature.key(), detail).forEach(events::add);
         List<ProgressEntry> notes = progress.ofFeature(feature.id(), 100);
@@ -90,7 +91,7 @@ public class TimelineService {
         return result;
     }
 
-    static Timeline.Stage stage(Feature f, FeatureDetail detail, List<?> merges, List<ProgressEntry> notes, int openImpacts,
+    private static Timeline.Stage stage(Feature f, FeatureDetail detail, List<Merge> merges, List<ProgressEntry> notes, int openImpacts,
                                 Instant lastActivity) {
         String blockers = notes.isEmpty() ? null : notes.getFirst().blockers();
         if (f.status() == FeatureStatus.DONE) {
@@ -102,6 +103,11 @@ public class TimelineService {
         List<FeatureDetail.BranchLink> live = detail.branches().stream().filter(b -> !b.deleted()).toList();
         int unmerged = live.stream().mapToInt(FeatureDetail.BranchLink::exclusiveCommits).sum();
         long branchesWithWork = live.stream().filter(b -> b.exclusiveCommits() > 0).count();
+        List<Merge> active = merges.stream().filter(m -> !"REVERTED".equals(m.status()) && !"REVERT".equals(m.status())).toList();
+        if (!active.isEmpty() && unmerged == 0 && active.stream().allMatch(m -> m.releasedBranch() != null)) {
+            String where = active.stream().map(Merge::releasedBranch).distinct().sorted().reduce((a, b) -> a + "、" + b).orElse("");
+            return new Timeline.Stage("RELEASED", "已发布", "合入的改动都已进入 " + where, blockers, openImpacts, lastActivity);
+        }
         if (!merges.isEmpty() && unmerged == 0) {
             return new Timeline.Stage("INTEGRATED", "已合入集成分支", merges.size() + " 次合入，分支上没有未合入的提交",
                     blockers, openImpacts, lastActivity);
@@ -119,14 +125,15 @@ public class TimelineService {
     }
 
     private record Merge(Instant at, String repository, String branch, String sha, String title, String sourceBranch,
-                         String author, String status) {
+                         String author, String status, String releasedBranch) {
     }
 
     private List<Merge> merges(long projectId, String featureKey, List<String> branchNames) {
         return jdbc.sql("""
                         select ic.committed_at, r.name as repo_name, ic.branch_name, ic.sha, ic.title, ic.source_branch,
                                coalesce(p.display_name, ic.author_name) as author,
-                               case when e.status = 'REVERTED' then 'REVERTED' else e.kind end as status
+                               case when e.status = 'REVERTED' then 'REVERTED' else e.kind end as status,
+                               ic.released_branch
                         from integration_change ic
                         join code_repository r on r.id = ic.repository_id
                         left join impact_event e on e.change_id = ic.id
@@ -139,7 +146,7 @@ public class TimelineService {
                 .param("branches", branchNames.isEmpty() ? List.of("") : branchNames)
                 .query((rs, i) -> new Merge(Sql.instant(rs, "committed_at"), rs.getString("repo_name"),
                         rs.getString("branch_name"), rs.getString("sha"), rs.getString("title"), rs.getString("source_branch"),
-                        rs.getString("author"), rs.getString("status")))
+                        rs.getString("author"), rs.getString("status"), rs.getString("released_branch")))
                 .list();
     }
 

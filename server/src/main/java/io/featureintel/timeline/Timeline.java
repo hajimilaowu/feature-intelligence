@@ -10,7 +10,7 @@ import java.util.List;
 public record Timeline(String featureKey, String featureName, Stage stage, List<Event> events) {
 
     /**
-     * @param code   NOT_STARTED, IN_DEVELOPMENT, PARTLY_INTEGRATED, INTEGRATED, DONE or ARCHIVED
+     * @param code   NOT_STARTED, IN_DEVELOPMENT, PARTLY_INTEGRATED, INTEGRATED, RELEASED, DONE or ARCHIVED
      * @param detail one sentence with the evidence, e.g. "2 个分支还有 5 个提交未合入"
      */
     public record Stage(String code, String label, String detail, String blockers, int openImpacts,

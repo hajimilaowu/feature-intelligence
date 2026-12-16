@@ -24,6 +24,12 @@ public record HookRequest(String tool, String event, String sessionId, String pr
         this(tool, event, sessionId, project, repository, userEmail, model, source, toolName, files, reason, null);
     }
 
+    /** The same event, acting as {@code email} (the owner of a personal token wins over the git email). */
+    public HookRequest withUserEmail(String email) {
+        return new HookRequest(tool, event, sessionId, project, repository, email, model, source, toolName, files, reason,
+                chatHandle);
+    }
+
     /**
      * @param root      absolute path of the local clone
      * @param remoteUrl {@code git remote get-url origin}, if any

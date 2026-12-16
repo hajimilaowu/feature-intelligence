@@ -119,7 +119,7 @@ export function MyFeaturesPage({ map, viewer, onChanged }: Props) {
             personId={me}
             emptyText="还没有记录到你的 AI 会话。按下面的命令接入以后，新开的会话会出现在这里。"
           />
-          <HarnessInstallCard />
+          <HarnessInstallCard signedIn={viewer.signedIn} />
         </section>
       )}
     </div>

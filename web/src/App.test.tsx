@@ -499,6 +499,29 @@ describe('App', () => {
     document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
   });
 
+  it('lets a signed-in person make their own token for their AI tools', async () => {
+    const calls = mockFetch((url, init) => {
+      if (url === '/api/v1/session')
+        return {
+          login: 'OIDC',
+          user: { subject: 's1', name: '张伟', email: 'zhang.wei@demo.local' },
+          loginUrl: '/oauth2/authorization/oidc',
+          logoutUrl: '/logout',
+        };
+      if (url === '/api/v1/projects/fintrade/me')
+        return { id: 1, projectId: 1, displayName: '张伟', primaryEmail: 'zhang.wei@demo.local', emails: [] };
+      if (url === '/api/v1/me/tokens' && init?.method === 'POST')
+        return { info: { id: 9, name: 'AI 工具', ownerEmail: 'zhang.wei@demo.local', createdAt: '2026-12-16T00:00:00Z' }, token: 'fi_personal123' };
+      return defaultHandler(url, init);
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: '我的 Feature' }));
+    await userEvent.click(await screen.findByRole('button', { name: '生成我的个人令牌' }));
+    await waitFor(() => expect(screen.getByLabelText('Claude Code 安装命令').textContent).toContain('FI_TOKEN=fi_personal123'));
+    expect(calls.some((c) => c.url === '/api/v1/me/tokens' && c.method === 'POST')).toBe(true);
+    expect(screen.getByText(/令牌只显示这一次/)).toBeInTheDocument();
+  });
+
   it('shows others\' notifications to a signed-in person without letting them handle them', async () => {
     mockFetch((url, init) => {
       if (url === '/api/v1/session')

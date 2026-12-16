@@ -58,8 +58,11 @@ python3 ~/.feature-intelligence/fi-hook.py impacts --set 12 resolved --note "net
 - AI 工具里的"我"，是本机 `git config user.email` 对应的项目成员，和 AI 会话记录用的是同一个身份。
   只能查看和处理发给这个人的通知；邮箱不在项目提交里会提示原因。
 - 这些接口和 hook 一样需要 API 令牌（`/api/v1/harness/impacts`、`/api/v1/harness/impacts/{id}`）。
-  令牌按电脑发放，不绑定到人：拿到令牌的人可以声称自己是任何邮箱。内网部署可以接受；
-  如果要更严格，后续可以把令牌和人绑定。
+- **个人令牌：** 开启登录后，每个人在网页「我的 Feature」里点「生成我的个人令牌」，用它安装插件。
+  用个人令牌发来的请求一律代表令牌的主人，客户端报的 git 邮箱不再起作用，别人冒用不了。
+  管理员也可以发个人令牌：`POST /api/v1/admin/tokens {"name": "...", "ownerEmail": "..."}`。
+- `FI_PERSONAL_TOKENS=required` 时，处理通知、写进度和需求变更必须用个人令牌；共享令牌只能记录 AI 会话（不关联到人）。
+  默认 `optional`，兼容已经装好的共享令牌。
 - 仍然不读取、不上传提示词、AI 回复和对话记录。
 
 ## 代码位置
