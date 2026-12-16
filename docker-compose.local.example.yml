@@ -1,0 +1,13 @@
+# Personal use on your own computer: copy to docker-compose.override.yml (git-ignored; Compose loads it automatically)
+# and change the folder on the left to where your clones live. Repositories are then registered as /repos/<folder>.
+services:
+  app:
+    environment:
+      SPRING_PROFILES_ACTIVE: ""
+      FI_LOGIN: "off"            # only you use it, on 127.0.0.1
+      FI_INGEST_AUTH: "off"      # AI tool hooks need no token on your own machine
+      FI_SCAN_INTERVAL: 2m       # pick up your local commits and merges quickly
+      # Ticket prefixes in branch names and commit messages that name features, e.g. feature/FI-101-glossary
+      FI_FEATURE_KEY_PREFIXES: ${FI_FEATURE_KEY_PREFIXES:-FI}
+    volumes:
+      - "E:/own:/repos:ro"

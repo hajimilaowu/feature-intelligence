@@ -3,7 +3,6 @@ package io.featureintel.harness;
 import io.featureintel.git.CodeRepository;
 import io.featureintel.shared.GitUrls;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -23,6 +22,15 @@ final class RepositoryLocator {
 
     static String normalizePath(String path) {
         return GitUrls.normalizePath(path);
+    }
+
+    /** Last folder of a clone's path, from Windows clients too ("E:\\own\\ledger" is "ledger" on a Linux server). */
+    static String folderName(String root) {
+        if (root == null || root.isBlank()) {
+            return null;
+        }
+        String[] parts = root.strip().split("[/\\\\]+");
+        return parts.length == 0 ? null : parts[parts.length - 1];
     }
 
     static List<CodeRepository> locate(List<CodeRepository> repositories, HookRequest.Repo repo) {
@@ -47,7 +55,7 @@ final class RepositoryLocator {
                 return byPath;
             }
         }
-        String name = repo.root() == null ? null : Path.of(repo.root()).getFileName().toString();
+        String name = folderName(repo.root());
         List<CodeRepository> byName = repositories.stream().filter(r -> Objects.equals(r.name(), name)).toList();
         return byName; // several matches are reported as ambiguous unless the hook config names the project
     }

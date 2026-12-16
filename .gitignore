@@ -15,3 +15,6 @@ node_modules/
 .env
 __pycache__/
 *.tsbuildinfo
+
+# Personal compose settings (see docker-compose.local.example.yml)
+docker-compose.override.yml
