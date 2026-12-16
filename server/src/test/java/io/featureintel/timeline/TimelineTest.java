@@ -115,4 +115,33 @@ class TimelineTest extends IntegrationTest {
         features.update(projectKey, "FT-002", new FeatureService.UpdateFeature(null, null, null, FeatureStatus.DONE, null, null), null);
         assertThat(timelines.stages(projectKey).get("FT-002").code()).isEqualTo("DONE");
     }
+
+    @Test
+    void theOverviewPutsWhatNeedsSomeoneFirst() throws Exception {
+        long ft002 = features.get(projectId, "FT-002").id();
+        long carol = people.byEmail(projectId, "carol@test.local").orElseThrow().id();
+        progress.record(new ProgressService.Origin(projectId, ft002, carol, registered.id(), "feature/FT-002-cashflow-rounding",
+                "carol@test.local", "mcp"), new ProgressService.NewEntry("取整完成", "补测试", "等 dave 确认口径", null));
+        requirements.record(projectKey, "FT-002", new RequirementService.NewChange("取整改为 HALF_EVEN", "监管要求",
+                "产品 王芳", "v2"), carol, "MANUAL", null);
+
+        ProjectOverview o = timelines.overview(projectKey);
+        assertThat(o.stageCounts()).containsEntry("IN_DEVELOPMENT", 2).containsEntry("NOT_STARTED", 1);
+
+        ProjectOverview.Row ft2 = o.features().stream().filter(r -> r.key().equals("FT-002")).findFirst().orElseThrow();
+        assertThat(ft2.attention()).contains("有卡点：等 dave 确认口径");
+        assertThat(ft2.latestProgress().summary()).isEqualTo("取整完成");
+        assertThat(ft2.latestProgress().nextSteps()).isEqualTo("补测试");
+        assertThat(ft2.activeRequirementChanges()).isEqualTo(1);
+        assertThat(ft2.latestRequirement().summary()).isEqualTo("取整改为 HALF_EVEN");
+
+        // Erin's branch has had no commit for weeks (the test repository's clock is in early December).
+        ProjectOverview.Row ft11 = o.features().stream().filter(r -> r.key().equals("FT-011")).findFirst().orElseThrow();
+        assertThat(ft11.attention()).anyMatch(a -> a.endsWith("天没有动静"));
+
+        ProjectOverview.Row ft10 = o.features().stream().filter(r -> r.key().equals("FT-010")).findFirst().orElseThrow();
+        assertThat(ft10.ownerName()).isEqualTo("dave");
+        assertThat(ft10.attention()).isEmpty();
+        assertThat(o.features().getLast().key()).isEqualTo("FT-010");
+    }
 }

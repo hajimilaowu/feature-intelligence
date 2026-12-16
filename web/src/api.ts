@@ -11,6 +11,7 @@ import type {
   CreatedToken,
   FeatureTimeline,
   GlossaryTerm,
+  ProjectOverview,
   RequirementChange,
   NotificationStatus,
   NotificationTransition,
@@ -122,6 +123,7 @@ export const api = {
   testPlan: (eventId: number) => request<TestPlan>(`/api/v1/changes/${eventId}/tests`),
   timeline: (project: string, key: string) =>
     request<FeatureTimeline>(`/api/v1/projects/${p(project)}/features/${p(key)}/timeline`),
+  overview: (project: string) => request<ProjectOverview>(`/api/v1/projects/${p(project)}/overview`),
   featureStages: (project: string) => request<Record<string, FeatureStage>>(`/api/v1/projects/${p(project)}/feature-stages`),
   recordRequirementChange: (
     project: string,

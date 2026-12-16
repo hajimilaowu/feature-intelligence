@@ -8,6 +8,8 @@ import io.featureintel.progress.ProgressEntry;
 import io.featureintel.progress.ProgressService;
 import io.featureintel.progress.RequirementChange;
 import io.featureintel.progress.RequirementService;
+import io.featureintel.people.Person;
+import io.featureintel.people.PersonService;
 import io.featureintel.project.Project;
 import io.featureintel.project.ProjectService;
 import io.featureintel.shared.Sql;
@@ -15,6 +17,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Stream;
@@ -31,8 +35,18 @@ public class TimelineService {
     private final ProgressService progress;
     private final RequirementService requirements;
 
+    /** Features in development with no activity for this long are flagged on the overview. */
+    static final int STALE_DAYS = 7;
+    private static final List<String> STAGE_ORDER = List.of("NOT_STARTED", "IN_DEVELOPMENT", "PARTLY_INTEGRATED",
+            "INTEGRATED", "RELEASED", "DONE", "ARCHIVED");
+
+    private final PersonService people;
+    private final Clock clock;
+
     TimelineService(JdbcClient jdbc, ProjectService projects, FeatureService features, ProgressService progress,
-                    RequirementService requirements) {
+                    RequirementService requirements, PersonService people, Optional<Clock> clock) {
+        this.people = people;
+        this.clock = clock.orElse(Clock.systemUTC());
         this.jdbc = jdbc;
         this.projects = projects;
         this.features = features;
@@ -89,6 +103,55 @@ public class TimelineService {
             result.put(f.key(), stage(f, detail, merges, notes, open, last));
         }
         return result;
+    }
+
+    /** Every feature with its stage, latest note, requirement changes in force and what needs attention first. */
+    @Transactional(readOnly = true)
+    public ProjectOverview overview(String projectKey) {
+        Project project = projects.getByKey(projectKey);
+        Map<Long, Person> persons = people.byId(project.id());
+        Map<String, Timeline.Stage> stages = stages(projectKey);
+        Instant staleBefore = clock.instant().minus(Duration.ofDays(STALE_DAYS));
+        List<ProjectOverview.Row> rows = new ArrayList<>();
+        for (Feature f : features.list(project.id())) {
+            Timeline.Stage stage = stages.get(f.key());
+            ProjectOverview.LatestProgress latest = progress.ofFeature(f.id(), 1).stream().findFirst()
+                    .map(p -> new ProjectOverview.LatestProgress(p.summary(), p.nextSteps(), p.personName(), p.createdAt()))
+                    .orElse(null);
+            List<RequirementChange> active = requirements.ofFeature(f.id(), 100).stream()
+                    .filter(c -> c.status().equals("ACTIVE")).toList();
+            ProjectOverview.LatestRequirement latestReq = active.stream().findFirst()
+                    .map(c -> new ProjectOverview.LatestRequirement(c.summary(), c.recordedByName(), c.createdAt())).orElse(null);
+            List<String> attention = new ArrayList<>();
+            if (stage.blockers() != null && !stage.blockers().isBlank()) {
+                attention.add("有卡点：" + stage.blockers());
+            }
+            boolean working = stage.code().equals("IN_DEVELOPMENT") || stage.code().equals("PARTLY_INTEGRATED");
+            if (working && stage.lastActivityAt() != null && stage.lastActivityAt().isBefore(staleBefore)) {
+                attention.add(Duration.between(stage.lastActivityAt(), clock.instant()).toDays() + " 天没有动静");
+            }
+            if (stage.openImpacts() > 0) {
+                attention.add(stage.openImpacts() + " 条影响待处理");
+            }
+            if (f.ownerPersonId() == null && !stage.code().equals("DONE") && !stage.code().equals("ARCHIVED")) {
+                attention.add("没有负责人");
+            }
+            Person owner = f.ownerPersonId() == null ? null : persons.get(f.ownerPersonId());
+            rows.add(new ProjectOverview.Row(f.key(), f.name(), f.domainName(), owner == null ? null : owner.displayName(),
+                    stage, latest, active.size(), latestReq, attention));
+        }
+        // Things that need someone first, then by stage, then most recently active.
+        rows.sort(Comparator.comparing((ProjectOverview.Row r) -> r.attention().isEmpty())
+                .thenComparing(r -> STAGE_ORDER.indexOf(r.stage().code()))
+                .thenComparing(r -> r.stage().lastActivityAt(), Comparator.nullsLast(Comparator.reverseOrder())));
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (String code : STAGE_ORDER) {
+            int n = (int) rows.stream().filter(r -> r.stage().code().equals(code)).count();
+            if (n > 0) {
+                counts.put(code, n);
+            }
+        }
+        return new ProjectOverview(counts, STALE_DAYS, rows);
     }
 
     private static Timeline.Stage stage(Feature f, FeatureDetail detail, List<Merge> merges, List<ProgressEntry> notes, int openImpacts,
