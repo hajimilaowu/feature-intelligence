@@ -60,6 +60,10 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 Without Docker: `cd web && npm ci && npm run build`, then `cd server && mvn -B -Pwith-web package` and
 `java -jar target/feature-intelligence-server-*.jar` with the same variables exported.
 
+For one person on a laptop there is a local mode: `mvn -B -Pwith-web,standalone package` bundles PostgreSQL in the jar
+(also published as the `local-latest` pre-release), and `java -jar … --local` starts it with data under
+`~/.feature-intelligence`, listening on 127.0.0.1 without sign-in or tokens. See [LOCAL-WINDOWS.md](LOCAL-WINDOWS.md).
+
 ## 5. Register projects and repositories
 
 Without the demo profile the database starts empty. Create a project, its business domains and repositories:
