@@ -140,6 +140,22 @@ class ImpactFlowTest extends IntegrationTest {
     }
 
     @Test
+    void filesOutsideEveryModuleNotifyNobodyWhenTheRepositoryHasModules() throws Exception {
+        repo.commit("frank", "README.md", "docs 1", "readme")
+                .commit("frank", "README.md", "docs 2", "readme again")
+                .checkout("feature/FT-020-docs", true)
+                .commit("gina", "README.md", "gina docs", "FT-020 docs")
+                .checkout("develop", false);
+        scans.scan(registered.id());
+
+        repo.commit("hank", "README.md", "docs 3", "readme fix");
+        String sha = repo.head("develop");
+        scans.scan(registered.id());
+
+        assertThat(reasonsBySha(sha)).isEmpty();
+    }
+
+    @Test
     void directCommitByTheMaintainerDoesNotNotifyThemselves() throws Exception {
         repo.commit("alice", "cashflow/src/A.java", "a3", "cashflow fix");
         String sha = repo.head("develop");

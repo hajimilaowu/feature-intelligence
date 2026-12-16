@@ -357,6 +357,18 @@ describe('App', () => {
     expect(localStorage.getItem('fi.me')).toBe('1');
   });
 
+  it('shows the modules I maintain, with inferred ones marked', async () => {
+    mockFetch((url, init) => (url === '/api/v1/projects/fintrade/features?owner=7' ? [] : defaultHandler(url, init)));
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: '我的 Feature' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '选择你自己' }), '7');
+    const section = await screen.findByRole('region', { name: '我维护的模块' });
+    expect(within(section).getByText('limit')).toBeInTheDocument();
+    expect(within(section).getByText('主要维护人')).toBeInTheDocument();
+    expect(within(section).getByText('推断')).toBeInTheDocument();
+    expect(within(section).getByText(/涉及 FT-001/)).toBeInTheDocument();
+  });
+
   it('does not show other people\'s AI sessions on a feature', async () => {
     const calls = mockFetch(defaultHandler);
     render(<App />);
@@ -470,6 +482,19 @@ describe('App', () => {
     expect(calls.map((c) => c.url)).toEqual(['/api/v1/session']);
   });
 
+  it('says why the last company login failed instead of an error page', async () => {
+    window.history.pushState({}, '', '/?login_error=invalid_client');
+    mockFetch((url) =>
+      url === '/api/v1/session'
+        ? { login: 'OIDC', user: null, loginUrl: '/oauth2/authorization/oidc', logoutUrl: '/logout' }
+        : undefined,
+    );
+    render(<App />);
+    expect(await screen.findByText(/系统的登录配置不对/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '用公司账号登录' })).toBeInTheDocument();
+    window.history.pushState({}, '', '/');
+  });
+
   it('uses the signed-in person instead of a picker and sends the CSRF token on changes', async () => {
     document.cookie = 'XSRF-TOKEN=csrf-123';
     const calls = mockFetch((url, init) => {
@@ -567,6 +592,36 @@ describe('App', () => {
     const post = calls.find((c) => c.url === '/api/v1/projects/fintrade/lookup')!;
     expect(post.method).toBe('POST');
     expect(JSON.parse(post.body ?? '{}')).toEqual({ q: '岗位管理' });
+  });
+
+  it('lets anyone teach a business word the search did not know, then searches again', async () => {
+    let taught = false;
+    const empty = { ...positionAnswer, query: '汇率报价谁负责？', answer: null, targets: [], contacts: [], features: [], hints: ['没有找到「汇率报价」。'] };
+    const calls = mockFetch((url, init) => {
+      if (url === '/api/v1/projects/fintrade/lookup') return taught ? { ...positionAnswer, query: '汇率报价谁负责？' } : empty;
+      if (url === '/api/v1/projects/fintrade/glossary' && init?.method === 'POST') {
+        taught = true;
+        const body = JSON.parse(String(init.body));
+        return { id: 3, term: body.term, kind: 'MODULE', target: 'platform:fx-quote', targetName: 'fx-quote', moduleId: 9, featureId: null, createdByName: null, createdAt: '2026-12-16T08:00:00Z' };
+      }
+      if (url === '/api/v1/projects/fintrade/glossary') return [];
+      return defaultHandler(url, init);
+    });
+    render(<App />);
+    const box = await screen.findByRole('search');
+    await userEvent.type(within(box).getByRole('textbox', { name: '要查找的功能、名称或报错' }), '汇率报价谁负责？{Enter}');
+    const result = await screen.findByLabelText('查找结果');
+    await userEvent.click(within(result).getByRole('button', { name: '把它加入业务词表' }));
+
+    const panel = await screen.findByLabelText('业务词表');
+    expect(within(panel).getByRole('textbox', { name: '业务叫法' })).toHaveValue('汇率报价');
+    await userEvent.type(within(panel).getByRole('textbox', { name: '对应的模块或 Feature' }), 'fx-quote');
+    await userEvent.click(within(panel).getByRole('button', { name: '加入词表' }));
+
+    expect(await within(panel).findByText('汇率报价')).toBeInTheDocument();
+    const post = calls.find((c) => c.url === '/api/v1/projects/fintrade/glossary' && c.method === 'POST')!;
+    expect(JSON.parse(post.body ?? '{}')).toEqual({ term: '汇率报价', target: 'fx-quote' });
+    expect(await screen.findByLabelText('找 TA：赵磊')).toBeInTheDocument();
   });
 
   it('never turns a configured chat link into script', async () => {

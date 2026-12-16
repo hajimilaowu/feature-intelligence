@@ -52,6 +52,8 @@ export interface FeatureCard {
   modules: string[];
   dependsOn: string[];
   dependedBy: string[];
+  /** Set when the feature has no domain and was placed here because it shares modules or dependencies with it. */
+  domainHint?: string | null;
 }
 
 export interface OwnershipRef {
@@ -446,4 +448,17 @@ export interface TestPlan {
   tests: SuggestedTest[];
   commands: { repository: string; module: string; command: string }[];
   notes: string[];
+}
+
+/** A business word the team taught the lookup ("汇率报价" → payments:fx-quote). */
+export interface GlossaryTerm {
+  id: number;
+  term: string;
+  kind: 'MODULE' | 'FEATURE';
+  target: string;
+  targetName: string | null;
+  moduleId: number | null;
+  featureId: number | null;
+  createdByName: string | null;
+  createdAt: string;
 }

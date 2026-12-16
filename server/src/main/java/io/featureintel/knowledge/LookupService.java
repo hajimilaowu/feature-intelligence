@@ -45,9 +45,11 @@ public class LookupService {
     private final GitReader reader;
     private final OwnershipService ownership;
     private final PersonService people;
+    private final GlossaryService glossary;
 
     LookupService(ProjectService projects, FeatureService features, GitQueries git, GitReader reader,
-                  OwnershipService ownership, PersonService people) {
+                  OwnershipService ownership, PersonService people, GlossaryService glossary) {
+        this.glossary = glossary;
         this.projects = projects;
         this.features = features;
         this.git = git;
@@ -147,6 +149,7 @@ public class LookupService {
         Hits fileHits = matchFiles(terms, repositories, modules);
         List<Match> exactFiles = query.frames().isEmpty() ? fileHits.exact() : inFrameOrder(fileHits.exact(), query, notes);
         matches.addAll(featureHits.exact());
+        matches.addAll(matchGlossary(project.id(), question, allFeatures, modules, details, notes));
         matches.addAll(matchTickets(project.id(), terms, allFeatures, modules, repositories, personById, notes, extraOwners));
         matches.addAll(moduleHits.exact());
         matches.addAll(exactFiles);
@@ -164,6 +167,7 @@ public class LookupService {
         if (targets.isEmpty()) {
             List<String> hints = new ArrayList<>(notes);
             hints.add(examplesHint(projectKey, "没有找到「" + String.join(" ", query.terms()) + "」。"));
+            hints.add("如果这是一个业务叫法，可以在业务词表里把它对应到模块或 Feature，以后大家都能搜到。");
             return LookupResult.empty(question, query.intent(), hints);
         }
 
@@ -399,6 +403,30 @@ public class LookupService {
                 .forEach(e -> people.byEmail(projectId, e.getKey()).ifPresent(p -> result.add(new Owner(
                         file.target().label(), module, p.id(), p.displayName(), p.primaryEmail(), "CODE_AUTHOR",
                         (double) e.getValue(), null, Map.of("file", name, "commits", e.getValue())))));
+        return result;
+    }
+
+    /** Business words the team taught the glossary ("汇率报价" → payments:fx-quote). */
+    private List<Match> matchGlossary(long projectId, String question, List<Feature> all, List<CodeModule> modules,
+                                      Map<Long, FeatureDetail> details, List<String> notes) {
+        List<Match> result = new ArrayList<>();
+        Map<Long, CodeModule> moduleById = modules.stream().collect(Collectors.toMap(CodeModule::id, m -> m));
+        Map<Long, Feature> featureById = all.stream().collect(Collectors.toMap(Feature::id, f -> f));
+        for (GlossaryService.Term t : glossary.occurringIn(projectId, question)) {
+            if (t.moduleId() != null && moduleById.containsKey(t.moduleId())) {
+                result.add(moduleMatch(moduleById.get(t.moduleId())));
+            } else if (t.featureId() != null && featureById.containsKey(t.featureId())) {
+                Feature f = featureById.get(t.featureId());
+                FeatureDetail d = details.computeIfAbsent(f.id(), id -> features.detail(f));
+                List<CodeModule> mods = d.modules().stream().filter(m -> m.confirmation() != Confirmation.REJECTED)
+                        .map(m -> moduleById.get(m.moduleId())).filter(Objects::nonNull).toList();
+                result.add(new Match(new Target(TargetKind.FEATURE, f.key() + " " + f.name(), f.key(), null, null,
+                        mods.stream().map(CodeModule::qualifiedName).toList()), f, null, mods));
+            } else {
+                continue;
+            }
+            notes.add("业务词表：「" + t.term() + "」对应 " + t.target());
+        }
         return result;
     }
 

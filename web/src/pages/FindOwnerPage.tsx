@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { api } from '../api';
 import type { LookupContact, LookupResult } from '../types';
 import { LookupDetails } from '../components/LookupDetails';
+import { GlossaryPanel } from '../components/GlossaryPanel';
 import { statusLabel } from '../labels';
 
 /**
@@ -15,6 +16,8 @@ export function FindOwnerPage({ project }: { project: string }) {
   const [busy, setBusy] = useState(false);
   const [examples, setExamples] = useState<string[]>([]);
   const input = useRef<HTMLTextAreaElement>(null);
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const [suggestedTerm, setSuggestedTerm] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     let live = true;
@@ -86,12 +89,26 @@ export function FindOwnerPage({ project }: { project: string }) {
         </p>
       )}
       {error && <p className="error">{error}</p>}
-      {result && <FindAnswer result={result} />}
+      {result && (
+        <FindAnswer
+          result={result}
+          onTeach={() => {
+            setSuggestedTerm(businessWord(result.query));
+            setGlossaryOpen(true);
+          }}
+        />
+      )}
+      <details className="find-glossary" open={glossaryOpen} onToggle={(e) => setGlossaryOpen(e.currentTarget.open)}>
+        <summary>业务词表：搜不到业务叫法时，教它一次</summary>
+        {glossaryOpen && (
+          <GlossaryPanel project={project} suggestedTerm={suggestedTerm} onChanged={() => result && ask(result.query)} />
+        )}
+      </details>
     </section>
   );
 }
 
-function FindAnswer({ result }: { result: LookupResult }) {
+function FindAnswer({ result, onTeach }: { result: LookupResult; onTeach: () => void }) {
   const [primary, backup] = result.contacts;
   const nothing = result.targets.length === 0;
   return (
@@ -101,6 +118,11 @@ function FindAnswer({ result }: { result: LookupResult }) {
           {result.hints.map((h) => (
             <p key={h}>{h}</p>
           ))}
+          {!result.query.includes('\n') && (
+            <button type="button" onClick={onTeach}>
+              把它加入业务词表
+            </button>
+          )}
         </div>
       ) : (
         <>
@@ -139,6 +161,17 @@ function FindAnswer({ result }: { result: LookupResult }) {
       )}
     </div>
   );
+}
+
+/** The words of a question without the question part: "汇率报价谁负责？" → "汇率报价". */
+export function businessWord(question: string): string {
+  return question
+    .replace(/(最近)?(是)?谁(在)?(负责|做的|改了|改的|依赖|维护|写的|开发的)?|找谁|负责人|[？?。！!，,]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
+    .slice(0, 100);
 }
 
 /** Only links that open a chat or a page; never script or data URLs, whatever the server was configured with. */
