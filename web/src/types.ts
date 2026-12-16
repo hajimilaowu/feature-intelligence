@@ -462,3 +462,22 @@ export interface GlossaryTerm {
   createdByName: string | null;
   createdAt: string;
 }
+
+export interface OverviewRow {
+  key: string;
+  name: string;
+  domainName: string | null;
+  ownerName: string | null;
+  stage: FeatureStage;
+  latestProgress: { summary: string; nextSteps: string | null; personName: string | null; at: string } | null;
+  activeRequirementChanges: number;
+  latestRequirement: { summary: string; recordedByName: string | null; at: string } | null;
+  attention: string[];
+}
+
+/** Where every feature of the project stands. */
+export interface ProjectOverview {
+  stageCounts: Partial<Record<StageCode, number>>;
+  staleDays: number;
+  features: OverviewRow[];
+}

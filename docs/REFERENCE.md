@@ -33,6 +33,7 @@ Configuration (environment variables): `FI_DB_URL`, `FI_DB_USER`, `FI_DB_PASSWOR
 | `GET /api/v1/projects/{key}/lookup/examples` | Example questions built from the project's own classes, modules and features |
 | `GET /api/v1/changes/{eventId}/tests` | Tests to run for a merged change, with reasons and Maven commands |
 | `GET /api/v1/projects/{key}/map` | Feature map grouped by business domain, with module ownership; a feature without a domain is placed in the one it shares modules or dependencies with, with `domainHint` saying why |
+| `GET /api/v1/projects/{key}/overview` | Every feature's stage, latest progress, requirement changes in force and what needs attention (blockers, stalled 7+ days, open impacts, no owner) |
 | `GET /api/v1/context/branch?project=&repository=&branch=` | Feature context for a branch (for AI harness hooks) |
 | `POST /api/v1/harness/hooks` | Hook events from Claude Code / Codex / OpenCode / Pi (SessionStart returns the context to inject) |
 | `POST /api/v1/harness/context` | Preview the context a new session would get, without recording |

@@ -59,6 +59,18 @@ AI 会话本身不放进时间线：那是开发者自己的工作记录，不�
 
 最新一条进度里写了卡点时，地图卡片上显示「有卡点」；还有未处理的上游影响时也会提示。
 
+## 4. 项目进展总览
+
+网页上的「项目进展」页把项目里所有 Feature 列成一张表：负责人、阶段、最新一条进度和下一步、还有效的需求变更、需要关注的事。
+需要关注的排在最前面，包括这几种情况：
+
+- 最新进度里写了卡点
+- 开发中或部分合入的 Feature 已经 7 天没有提交、合入和进度记录
+- 还有没处理的上游影响
+- 没有负责人
+
+可以按阶段或「需要关注」筛选，点 Feature 名字打开详情和时间线。负责人和测试不用挨个去问，就能知道每个功能做到哪了。
+
 ## 接口
 
 | 方法 | 地址 | 说明 |
@@ -67,6 +79,7 @@ AI 会话本身不放进时间线：那是开发者自己的工作记录，不�
 | POST | `/api/v1/harness/requirement-changes` | AI 工具记录需求变更（API 令牌） |
 | GET | `/api/v1/projects/{key}/features/{feature}/timeline` | 时间线和阶段 |
 | GET | `/api/v1/projects/{key}/feature-stages` | 项目里每个 Feature 的阶段 |
+| GET | `/api/v1/projects/{key}/overview` | 项目进展总览：每个 Feature 的阶段、最新进度、需求变更和需要关注的事 |
 | GET / POST | `/api/v1/projects/{key}/features/{feature}/requirement-changes` | 查看、网页记录需求变更 |
 | POST | `/api/v1/requirement-changes/{id}/retract` | 撤回（写原因） |
 | GET | `/api/v1/projects/{key}/features/{feature}/progress` | 进度列表 |

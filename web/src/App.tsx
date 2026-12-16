@@ -4,12 +4,14 @@ import type { FeatureMap, Project, SessionInfo, Viewer } from './types';
 import { FeatureMapPage } from './pages/FeatureMapPage';
 import { MyFeaturesPage } from './pages/MyFeaturesPage';
 import { NotificationsPage } from './pages/NotificationsPage';
+import { ProgressPage } from './pages/ProgressPage';
 import { FindOwnerPage } from './pages/FindOwnerPage';
 
-type Tab = 'find' | 'map' | 'mine' | 'notifications';
+type Tab = 'find' | 'progress' | 'map' | 'mine' | 'notifications';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'find', label: '找负责人' },
+  { id: 'progress', label: '项目进展' },
   { id: 'map', label: '项目功能地图' },
   { id: 'mine', label: '我的 Feature' },
   { id: 'notifications', label: '变更通知中心' },
@@ -170,6 +172,8 @@ export default function App() {
           <>
             {tab === 'find' ? (
               <FindOwnerPage key={map.project.key} project={map.project.key} />
+            ) : tab === 'progress' ? (
+              <ProgressPage key={map.project.key} map={map} onChanged={loadMap} />
             ) : tab === 'map' ? (
               <FeatureMapPage map={map} onChanged={loadMap} />
             ) : tab === 'mine' ? (

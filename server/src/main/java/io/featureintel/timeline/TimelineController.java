@@ -19,6 +19,11 @@ class TimelineController {
         return timelines.timeline(key, featureKey);
     }
 
+    @GetMapping("/overview")
+    ProjectOverview overview(@PathVariable String key) {
+        return timelines.overview(key);
+    }
+
     @GetMapping("/feature-stages")
     Map<String, Timeline.Stage> stages(@PathVariable String key) {
         return timelines.stages(key);

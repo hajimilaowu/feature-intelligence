@@ -106,6 +106,15 @@ class DemoApiTest {
     }
 
     @Test
+    void theProjectOverviewCoversEveryFeature() throws Exception {
+        Response r = call("GET", "/api/v1/projects/fintrade/overview", null);
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(list(r.body().get("features"))).hasSizeGreaterThanOrEqualTo(10);
+        assertThat(list(r.body().get("features"))).anyMatch(f -> f.get("latestProgress").isObject());
+        assertThat(list(r.body().get("features"))).anyMatch(f -> f.get("activeRequirementChanges").asInt() > 0);
+    }
+
+    @Test
     void crossRepositoryFeatureLinksBothBranches() throws Exception {
         Response r = call("GET", "/api/v1/projects/fintrade/features/FT-001", null);
         assertThat(r.status()).isEqualTo(200);

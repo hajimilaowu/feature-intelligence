@@ -327,6 +327,41 @@ describe('App', () => {
     expect(within(unclassified).getByText('系统推断')).toBeInTheDocument();
   });
 
+  it('shows where every feature stands with what needs attention first', async () => {
+    const overview = {
+      stageCounts: { IN_DEVELOPMENT: 1, NOT_STARTED: 1 },
+      staleDays: 7,
+      features: [
+        {
+          key: 'FT-001', name: '互换交易', domainName: '交易业务', ownerName: '张伟',
+          stage: { ...timeline.stage, code: 'IN_DEVELOPMENT', label: '开发中', blockers: '等风控接口' },
+          latestProgress: { summary: '估值完成', nextSteps: '补测试', personName: '张伟', at: '2026-12-15T08:00:00Z' },
+          activeRequirementChanges: 1,
+          latestRequirement: { summary: '保证金改为日终计算', recordedByName: '张伟', at: '2026-12-14T08:00:00Z' },
+          attention: ['有卡点：等风控接口'],
+        },
+        {
+          key: 'FT-006', name: '报表', domainName: null, ownerName: null,
+          stage: { ...timeline.stage, code: 'NOT_STARTED', label: '未开始', blockers: null },
+          latestProgress: null, activeRequirementChanges: 0, latestRequirement: null, attention: [],
+        },
+      ],
+    };
+    mockFetch((url, init) => (url === '/api/v1/projects/fintrade/overview' ? overview : defaultHandler(url, init)));
+    render(<App />);
+    await userEvent.click(await screen.findByRole('tab', { name: '项目进展' }));
+    const table = await screen.findByRole('table', { name: '功能进展' });
+    expect(within(table).getByText('有卡点：等风控接口')).toBeInTheDocument();
+    expect(within(table).getByText('下一步：补测试')).toBeInTheDocument();
+    expect(within(table).getByText('保证金改为日终计算')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '需要关注 1' }));
+    expect(within(table).queryByText('报表')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '未开始 1' }));
+    expect(within(table).getByText('报表')).toBeInTheDocument();
+    expect(within(table).queryByText('互换交易')).not.toBeInTheDocument();
+  });
+
   it('opens feature details with branch stage and dependents', async () => {
     mockFetch(defaultHandler);
     render(<App />);
