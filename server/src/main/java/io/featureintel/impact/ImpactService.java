@@ -165,9 +165,14 @@ public class ImpactService {
 
     private Map<Long, List<ImpactReason>> recipients(Change c, Feature changed, List<ChangedFile> files) {
         Map<Long, List<ImpactReason>> result = new LinkedHashMap<>();
-        Map<Long, List<ChangedFile>> filesByModule = files.stream().filter(f -> f.moduleId() != null)
+        // Files outside every module (README, root build files, CI config) say nothing about whose work is affected
+        // when the repository has real modules; only a single-module repository's root is its code.
+        boolean rootIsCode = git.modulesOfRepository(c.repositoryId()).stream().allMatch(m -> m.path().equals("."));
+        List<ChangedFile> moduleFiles = files.stream()
+                .filter(f -> f.moduleId() != null && (rootIsCode || !".".equals(f.modulePath()))).toList();
+        Map<Long, List<ChangedFile>> filesByModule = moduleFiles.stream()
                 .collect(Collectors.groupingBy(ChangedFile::moduleId, LinkedHashMap::new, Collectors.toList()));
-        Map<Long, String> modulePath = files.stream().filter(f -> f.moduleId() != null)
+        Map<Long, String> modulePath = moduleFiles.stream()
                 .collect(Collectors.toMap(ChangedFile::moduleId, ChangedFile::modulePath, (a, b) -> a));
         List<String> allModules = modulePath.values().stream().distinct().sorted().toList();
 

@@ -31,9 +31,18 @@ public record FeatureMapView(ProjectInfo project, Stats stats, List<Domain> doma
     public record BranchRef(String repository, String name, BranchKind kind, int exclusiveCommits, boolean deleted) {
     }
 
+    /**
+     * @param domainHint set when the feature has no business domain and was placed in one because it shares modules or
+     *                   dependencies with that domain's features; says which, so a person can confirm or fix it
+     */
     public record FeatureCard(String key, String name, String description, FeatureStatus status, Confirmation confirmation,
                               OwnerRef owner, List<BranchRef> branches, List<String> modules,
-                              List<String> dependsOn, List<String> dependedBy) {
+                              List<String> dependsOn, List<String> dependedBy, String domainHint) {
+
+        /** Same card placed in a domain it was not assigned to, with the reason it was put there. */
+        FeatureCard inferred(String hint) {
+            return new FeatureCard(key, name, description, status, confirmation, owner, branches, modules, dependsOn, dependedBy, hint);
+        }
     }
 
     public record OwnershipRef(long ownershipId, PersonRef person, double score, Source source, Confirmation confirmation,

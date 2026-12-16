@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
-import type { Feature, FeatureMap, Viewer } from '../types';
+import type { Feature, FeatureMap, ModuleCard, Viewer } from '../types';
 import { FeatureDetailPanel } from '../components/FeatureDetailPanel';
 import { StatusBadge } from '../components/Badges';
 import { AiSessions, HarnessInstallCard } from '../components/AiSessions';
@@ -101,6 +101,8 @@ export function MyFeaturesPage({ map, viewer, onChanged }: Props) {
         </div>
       )}
 
+      {me != null && <MyModules modules={map.modules} personId={me} />}
+
       {me != null && (
         <ChatHandleCard
           key={me}
@@ -183,6 +185,50 @@ function ChatHandleCard({
         {state === 'saved' && <span className="muted">已保存</span>}
       </form>
       {error && <p className="error">{error}</p>}
+    </section>
+  );
+}
+
+type ModuleRole = '主要维护人' | 'CODEOWNERS' | '主要贡献者';
+
+/** Modules where this person is who colleagues are sent to: as maintainer, in CODEOWNERS, or as a top contributor. */
+export function myModules(modules: ModuleCard[], personId: number): { module: ModuleCard; role: ModuleRole; confirmed: boolean }[] {
+  const result: { module: ModuleCard; role: ModuleRole; confirmed: boolean }[] = [];
+  for (const m of modules) {
+    if (m.maintainer?.person?.id === personId) {
+      result.push({ module: m, role: '主要维护人', confirmed: m.maintainer.confirmation === 'CONFIRMED' });
+    } else if (m.codeowners.some((o) => o.person?.id === personId)) {
+      result.push({ module: m, role: 'CODEOWNERS', confirmed: true });
+    } else if (m.contributors.some((o) => o.person?.id === personId)) {
+      result.push({ module: m, role: '主要贡献者', confirmed: false });
+    }
+  }
+  const order: ModuleRole[] = ['主要维护人', 'CODEOWNERS', '主要贡献者'];
+  return result.sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role) || a.module.name.localeCompare(b.module.name));
+}
+
+function MyModules({ modules, personId }: { modules: ModuleCard[]; personId: number }) {
+  const mine = myModules(modules, personId);
+  return (
+    <section className="my-modules" aria-label="我维护的模块">
+      <h3>我维护的模块</h3>
+      {mine.length === 0 ? (
+        <p className="muted">还没有模块把你列为维护人。提交得多了，或者在 CODEOWNERS 里写上你，这里就会出现。</p>
+      ) : (
+        <>
+          <p className="muted">同事查这些模块时会找到你。标着"推断"的是根据提交记录算出来的，不对的话可以在项目功能地图里否认。</p>
+          <ul>
+            {mine.map(({ module: m, role, confirmed }) => (
+              <li key={m.id}>
+                <strong>{m.name}</strong> <span className="muted">{m.repository}:{m.path}</span>{' '}
+                <span className="badge">{role}</span>
+                {!confirmed && <span className="badge conf-inferred">推断</span>}
+                {m.features.length > 0 && <span className="muted"> 涉及 {m.features.join('、')}</span>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }

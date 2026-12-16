@@ -50,6 +50,14 @@ FI_TOKEN=<你的 API token> python3 /tmp/fi-hook.py install --tool claude-code -
 | 报错堆栈（Java、Kotlin、Python） | 跳过框架和库的调用，找报错经过的第一处项目代码，联系写这个文件的人；都不在项目里时会说明 |
 | 工单号："PAY-215" | 分支名或提交说明里提到它的提交，联系做这些提交的人 |
 | 类名、文件名、模块名 | 直接匹配，联系写这个文件的人，再是模块维护人 |
+| 业务词表里的叫法："汇率报价谁负责" | 有人把「汇率报价」对应到 fx-quote 模块或某个 Feature 后，直接按那个目标找人 |
+
+### 业务词表
+
+代码里没有、但大家天天在说的叫法（"汇率报价""日终清算"），在网站搜不到时点"把它加入业务词表"，
+把这个词对应到一个模块（`fx-quote` 或 `payments:fx-quote`）或 Feature 编号（`PAY-101`）。教一次以后，
+网站、`/who` 和 AI 工具里的 `find_owner` 都能找到。词表在找负责人页面底部，谁都可以加和删，记录是谁加的。
+接口：`GET·POST /api/v1/projects/{key}/glossary`（`{term, target}`）、`DELETE /api/v1/projects/{key}/glossary/{id}`。
 
 只在某个文件里改过一两次的人（少于主要作者提交数的三分之一）不会排到前面，这种情况下备选人是模块维护人或 Feature 负责人。
 

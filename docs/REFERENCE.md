@@ -27,11 +27,12 @@ Configuration (environment variables): `FI_DB_URL`, `FI_DB_USER`, `FI_DB_PASSWOR
 | `GET /api/v1/projects/{key}/lookup?q=` | Ask who owns, recently changed or depends on a feature, module or file (up to 200 characters) |
 | `POST /api/v1/projects/{key}/lookup` `{q}` | The same for long questions such as a pasted stack trace (up to 8000 characters); the result has `contacts` (who to message, with a backup) and `features` |
 | `POST /api/v1/harness/lookup` `{project?, repository?, question}` | Lookup for AI tools and the `who` command (API token); returns plain `text` plus the full result |
+| `GET·POST /api/v1/projects/{key}/glossary` `{term, target}` · `DELETE …/glossary/{id}` | Business vocabulary: a word people say, mapped to a module or feature, used by every lookup |
 | `GET /api/v1/contact` | Name of the work-chat app shown on the page (`fi.contact.chat-name`) |
 | `PUT /api/v1/projects/{key}/people/{id}/contact` `{chatHandle}` | Set your own work-chat handle (with sign-in on, only your own) |
 | `GET /api/v1/projects/{key}/lookup/examples` | Example questions built from the project's own classes, modules and features |
 | `GET /api/v1/changes/{eventId}/tests` | Tests to run for a merged change, with reasons and Maven commands |
-| `GET /api/v1/projects/{key}/map` | Feature map grouped by business domain, with module ownership |
+| `GET /api/v1/projects/{key}/map` | Feature map grouped by business domain, with module ownership; a feature without a domain is placed in the one it shares modules or dependencies with, with `domainHint` saying why |
 | `GET /api/v1/context/branch?project=&repository=&branch=` | Feature context for a branch (for AI harness hooks) |
 | `POST /api/v1/harness/hooks` | Hook events from Claude Code / Codex / OpenCode / Pi (SessionStart returns the context to inject) |
 | `POST /api/v1/harness/context` | Preview the context a new session would get, without recording |

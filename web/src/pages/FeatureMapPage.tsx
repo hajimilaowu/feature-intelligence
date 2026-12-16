@@ -70,6 +70,11 @@ export function FeatureMapPage({ map, onChanged }: Props) {
                       )}
                       {stages[f.key]?.blockers && <span className="badge status-draft">有卡点</span>}
                       {f.confirmation !== 'CONFIRMED' && <ConfirmationBadge confirmation={f.confirmation} />}
+                      {f.domainHint && (
+                        <span className="badge conf-inferred" title={f.domainHint}>
+                          业务域推断
+                        </span>
+                      )}
                     </div>
                     <div className="card-line">
                       负责人：{f.owner ? f.owner.person.name : <span className="muted">未指定</span>}

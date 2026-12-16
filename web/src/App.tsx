@@ -21,12 +21,23 @@ function initialTab(): Tab {
   return TABS.some((t) => t.id === requested) ? (requested as Tab) : 'find';
 }
 
+/** Why the last company login failed, in words a person can act on; the server log has the details. */
+export function loginErrorText(code: string): string {
+  if (code === 'access_denied') return '登录被取消或公司账号没有权限使用这个系统，请联系管理员开通。';
+  if (code === 'invalid_client' || code === 'unauthorized_client') return '登录失败：系统的登录配置不对（客户端 ID 或密钥），请联系管理员。';
+  if (code === 'invalid_token_response' || code === 'invalid_id_token' || code === 'invalid_nonce')
+    return '登录失败：没能从公司账号系统拿到有效的身份信息，可能是服务器时间不准或网络问题。请稍后再试，仍然不行请联系管理员。';
+  if (code === 'authorization_request_not_found') return '登录页面停留太久已过期，请重新点登录。';
+  return '登录没有成功，请重新点登录。如果反复出现，请联系管理员查看服务日志。';
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [project, setProject] = useState<string | null>(null);
   const [map, setMap] = useState<FeatureMap | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loginError] = useState(() => new URLSearchParams(window.location.search).get('login_error'));
   const [busy, setBusy] = useState(false);
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [viewer, setViewer] = useState<Viewer | null>(null);
@@ -139,6 +150,7 @@ export default function App() {
         {signedOut ? (
           <div className="empty sign-in">
             <strong>请先登录。</strong>
+            {loginError && <p className="error">{loginErrorText(loginError)}</p>}
             <p>用公司账号登录后，系统按你的邮箱找到你提交过的代码，"我的 Feature"和变更通知会直接显示你自己的内容。</p>
             <a className="button" href={session.loginUrl ?? '/oauth2/authorization/oidc'}>
               用公司账号登录

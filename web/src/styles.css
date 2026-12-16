@@ -196,3 +196,27 @@ a.button {
 .timeline .event-progress .badge { background: var(--accent-soft); color: var(--accent); }
 .timeline .note-form input { width: 100%; }
 .struck { text-decoration: line-through; }
+
+.find-glossary {
+  margin-top: 2rem;
+}
+.find-glossary summary {
+  cursor: pointer;
+  color: var(--muted, #666);
+}
+.glossary-form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.glossary-form input {
+  flex: 1 1 12rem;
+}
+.glossary-list {
+  list-style: none;
+  padding: 0;
+}
+.glossary-list li {
+  padding: 0.25rem 0;
+}

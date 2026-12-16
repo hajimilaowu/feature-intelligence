@@ -10,6 +10,7 @@ import type {
   FeatureStage,
   CreatedToken,
   FeatureTimeline,
+  GlossaryTerm,
   RequirementChange,
   NotificationStatus,
   NotificationTransition,
@@ -138,5 +139,13 @@ export const api = {
     }),
   /** A personal token for the signed-in person's AI tools; shown once. */
   createMyToken: () => request<CreatedToken>('/api/v1/me/tokens', { method: 'POST', body: '{}' }),
+  glossary: (project: string) => request<GlossaryTerm[]>(`/api/v1/projects/${p(project)}/glossary`),
+  addGlossaryTerm: (project: string, term: string, target: string) =>
+    request<GlossaryTerm>(`/api/v1/projects/${p(project)}/glossary`, {
+      method: 'POST',
+      body: JSON.stringify({ term, target }),
+    }),
+  removeGlossaryTerm: (project: string, id: number) =>
+    request<unknown>(`/api/v1/projects/${p(project)}/glossary/${id}`, { method: 'DELETE' }),
   bootstrapDemo: () => request<unknown>('/api/v1/demo/bootstrap', { method: 'POST' }),
 };

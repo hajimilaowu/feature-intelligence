@@ -1,5 +1,6 @@
 package io.featureintel.security;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +11,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.registration.ClientRegistrations;
@@ -57,7 +60,8 @@ class WebSecurityConfig {
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
                 .csrf(c -> c.spa().ignoringRequestMatchers(MACHINE_ENDPOINTS))
-                .oauth2Login(o -> o.clientRegistrationRepository(repository).defaultSuccessUrl("/", true))
+                .oauth2Login(o -> o.clientRegistrationRepository(repository).defaultSuccessUrl("/", true)
+                        .failureHandler(WebSecurityConfig::loginFailed))
                 .logout(l -> l.logoutSuccessHandler(logoutSuccess))
                 .exceptionHandling(e -> e.defaultAuthenticationEntryPointFor((request, response, ex) -> {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
@@ -67,6 +71,18 @@ class WebSecurityConfig {
                             {"type":"about:blank","title":"Unauthorized","status":401,"detail":"Sign in first."}""");
                 }, pathPattern("/api/**")))
                 .build();
+    }
+
+    /**
+     * A failed company login (wrong client secret, clock skew, the identity provider unreachable, the person pressed
+     * cancel) lands back on the app with a short reason instead of a framework error page; the details go to the log.
+     */
+    static void loginFailed(HttpServletRequest request, HttpServletResponse response, AuthenticationException ex)
+            throws java.io.IOException {
+        String code = ex instanceof OAuth2AuthenticationException o && o.getError() != null ? o.getError().getErrorCode() : "failed";
+        log.warn("Sign-in failed ({}): {}", code, ex.getMessage());
+        String safe = code.replaceAll("[^A-Za-z0-9_.-]", "");
+        response.sendRedirect(request.getContextPath() + "/?login_error=" + (safe.isEmpty() ? "failed" : safe));
     }
 
     @Bean
