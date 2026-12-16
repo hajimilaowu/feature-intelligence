@@ -293,6 +293,26 @@ class DemoApiTest {
     }
 
     @Test
+    void aPersonalTokenActsAsItsOwnerWhateverEmailTheClientSends() throws Exception {
+        Response created = call("POST", "/api/v1/admin/tokens",
+                "{\"name\":\"zhao laptop\",\"ownerEmail\":\"Zhao.Lei@demo.local\"}", "X-Admin-Token", ADMIN);
+        assertThat(created.status()).isEqualTo(201);
+        assertThat(created.body().get("info").get("ownerEmail").asString()).isEqualTo("zhao.lei@demo.local");
+        String personal = created.body().get("token").asString();
+
+        // The client claims to be someone else; the token decides.
+        Response r = call("POST", "/api/v1/harness/impacts", "{\"project\":\"fintrade\",\"userEmail\":\"zhang.wei@demo.local\"}",
+                "Authorization", "Bearer " + personal);
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.body().get("text").asString()).startsWith("赵磊");
+        // A machine token still takes the email at its word (fi.security.personal-tokens=optional).
+        Response shared = ingest("/api/v1/harness/impacts", "{\"project\":\"fintrade\",\"userEmail\":\"zhang.wei@demo.local\"}");
+        assertThat(shared.body().get("text").asString()).startsWith("张伟");
+        // Self-service needs sign-in.
+        assertThat(call("POST", "/api/v1/me/tokens", "{}").status()).isEqualTo(403);
+    }
+
+    @Test
     void featureTimelineShowsProgressRequirementChangesAndStage() throws Exception {
         Response r = call("GET", "/api/v1/projects/fintrade/features/FT-008/timeline", null);
         assertThat(r.status()).isEqualTo(200);

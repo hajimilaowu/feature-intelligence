@@ -244,7 +244,19 @@ export interface RequirementChange {
   version: number;
 }
 
-export type StageCode = 'NOT_STARTED' | 'IN_DEVELOPMENT' | 'PARTLY_INTEGRATED' | 'INTEGRATED' | 'DONE' | 'ARCHIVED';
+export type StageCode =
+  | 'NOT_STARTED'
+  | 'IN_DEVELOPMENT'
+  | 'PARTLY_INTEGRATED'
+  | 'INTEGRATED'
+  | 'RELEASED'
+  | 'DONE'
+  | 'ARCHIVED';
+
+export interface CreatedToken {
+  info: { id: number; name: string; ownerEmail: string | null; createdAt: string };
+  token: string;
+}
 
 export interface FeatureStage {
   code: StageCode;

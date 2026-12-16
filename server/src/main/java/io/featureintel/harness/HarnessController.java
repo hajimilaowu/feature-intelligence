@@ -7,6 +7,7 @@ import io.featureintel.people.Person;
 import io.featureintel.people.PersonService;
 import io.featureintel.project.ProjectService;
 import io.featureintel.security.CurrentUser;
+import io.featureintel.security.TokenIdentity;
 import io.featureintel.shared.BadRequestException;
 import io.featureintel.shared.ForbiddenException;
 import org.springframework.core.io.ClassPathResource;
@@ -27,9 +28,11 @@ class HarnessController {
     private final CurrentUser currentUser;
     private final PersonService people;
     private final ProjectService projects;
+    private final TokenIdentity identity;
 
     HarnessController(HarnessService harness, LookupService lookups, CurrentUser currentUser, PersonService people,
-                      ProjectService projects) {
+                      ProjectService projects, TokenIdentity identity) {
+        this.identity = identity;
         this.harness = harness;
         this.lookups = lookups;
         this.currentUser = currentUser;
@@ -40,13 +43,13 @@ class HarnessController {
     /** Called by the local fi-hook adapter for every hook event. Always fast; never blocks the AI tool. */
     @PostMapping("/harness/hooks")
     HookResponse hook(@RequestBody HookRequest request) {
-        return harness.handle(request);
+        return harness.handle(request.withUserEmail(identity.effectiveEmail(request.userEmail(), false)));
     }
 
     /** The context a session would receive now, without recording a session. */
     @PostMapping("/harness/context")
     HookResponse context(@RequestBody HookRequest request) {
-        return harness.preview(request);
+        return harness.preview(request.withUserEmail(identity.effectiveEmail(request.userEmail(), false)));
     }
 
     /**
@@ -82,7 +85,7 @@ class HarnessController {
 
     @PostMapping("/harness/impacts")
     HarnessService.ImpactsAnswer impacts(@RequestBody ImpactsRequest request) {
-        return harness.impacts(request.project(), request.repository(), request.userEmail());
+        return harness.impacts(request.project(), request.repository(), identity.effectiveEmail(request.userEmail(), true));
     }
 
     /** Moves one of the caller's own notifications; kept in its history as done from an AI tool. */
@@ -91,20 +94,20 @@ class HarnessController {
         if (request.note() != null && request.note().length() > 2000) {
             throw new BadRequestException("note is longer than 2000 characters");
         }
-        return harness.updateImpact(request.project(), request.repository(), request.userEmail(), id, request.status(),
-                request.note());
+        return harness.updateImpact(request.project(), request.repository(),
+                identity.effectiveEmail(request.userEmail(), true), id, request.status(), request.note());
     }
 
     /** A progress note written by the developer's AI tool (done, next, blockers, decisions). */
     @PostMapping("/harness/progress")
     HarnessService.NoteAnswer progress(@RequestBody HarnessService.NoteRequest request) {
-        return harness.recordProgress(request);
+        return harness.recordProgress(request.withUserEmail(identity.effectiveEmail(request.userEmail(), true)));
     }
 
     /** A requirement change the developer confirmed in their AI tool. */
     @PostMapping("/harness/requirement-changes")
     HarnessService.NoteAnswer requirementChange(@RequestBody HarnessService.NoteRequest request) {
-        return harness.recordRequirementChange(request);
+        return harness.recordRequirementChange(request.withUserEmail(identity.effectiveEmail(request.userEmail(), true)));
     }
 
     /**

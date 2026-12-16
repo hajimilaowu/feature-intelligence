@@ -186,7 +186,7 @@ a.button {
 .stage-not_started { background: #eef0f3; color: var(--muted); }
 .stage-in_development { background: var(--accent-soft); color: var(--accent); }
 .stage-partly_integrated { background: var(--warn-soft); color: var(--warn); }
-.stage-integrated, .stage-done { background: var(--ok-soft); color: var(--ok); }
+.stage-integrated, .stage-released, .stage-done { background: var(--ok-soft); color: var(--ok); }
 .stage-archived { background: #eef0f3; color: var(--muted); }
 .timeline .actions { margin: 8px 0; }
 .timeline .events { list-style: none; padding: 0; margin: 0; max-height: 420px; overflow-y: auto; }

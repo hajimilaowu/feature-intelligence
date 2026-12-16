@@ -65,7 +65,11 @@ class IngestAuthFilter extends OncePerRequestFilter {
             reject(response, "The X-Hub-Signature-256 signature does not match the configured GitHub webhook secret.");
             return;
         }
-        if (tokens.verify(token(request))) {
+        var verified = tokens.check(token(request));
+        if (verified.isPresent()) {
+            if (verified.get().ownerEmail() != null) {
+                request.setAttribute(TokenIdentity.OWNER_ATTRIBUTE, verified.get().ownerEmail());
+            }
             chain.doFilter(request, response);
             return;
         }

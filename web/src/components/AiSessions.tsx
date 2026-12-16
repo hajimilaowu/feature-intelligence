@@ -68,9 +68,19 @@ export function AiSessions({ project, featureKey, personId, emptyText }: Props) 
   );
 }
 
-/** One-time setup a developer runs in their own clone. */
-export function HarnessInstallCard() {
+/** One-time setup a developer runs in their own clone. Signed-in people make their own personal token here. */
+export function HarnessInstallCard({ signedIn = false }: { signedIn?: boolean }) {
   const origin = typeof window === 'undefined' ? 'http://localhost:8080' : window.location.origin;
+  const [token, setToken] = useState<string | null>(null);
+  const [tokenError, setTokenError] = useState<string | null>(null);
+  const makeToken = () =>
+    api
+      .createMyToken()
+      .then((t) => {
+        setToken(t.token);
+        setTokenError(null);
+      })
+      .catch((e: Error) => setTokenError(e.message));
   const download = `curl -fsS ${origin}/api/v1/harness/fi-hook.py -o /tmp/fi-hook.py`;
   return (
     <div className="install-card">
@@ -82,8 +92,17 @@ export function HarnessInstallCard() {
       </p>
       <pre aria-label="Claude Code 安装命令">
         {download}
-        {'\n'}FI_TOKEN=&lt;管理员给你的令牌&gt; python3 /tmp/fi-hook.py install --tool claude-code --url {origin} --chat &lt;你的工作软件账号&gt;
+        {'\n'}FI_TOKEN={token ?? (signedIn ? '<你的个人令牌>' : '<管理员给你的令牌>')} python3 /tmp/fi-hook.py install --tool claude-code --url {origin} --chat
+        &lt;你的工作软件账号&gt;
       </pre>
+      {signedIn && !token && (
+        <p>
+          <button onClick={makeToken}>生成我的个人令牌</button>{' '}
+          <span className="muted">AI 工具用它代表你处理通知、记录进度，别人拿不到你的身份。</span>
+        </p>
+      )}
+      {token && <p className="hint">令牌只显示这一次，已经填进上面的命令里，请现在复制。</p>}
+      {tokenError && <p className="error">{tokenError}</p>}
       <p className="muted">
         令牌只保存在本仓库的 <code>.git/feature-intelligence.json</code> 里，只有你自己能读，不会被提交。本地演示环境不需要令牌。
       </p>

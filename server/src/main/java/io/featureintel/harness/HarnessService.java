@@ -194,6 +194,11 @@ public class HarnessService {
     public record NoteRequest(String project, HookRequest.Repo repository, String userEmail, String tool, String featureKey,
                               String summary, String nextSteps, String blockers, String decisions, String reason,
                               String requestedBy, String requirementVersion) {
+
+        public NoteRequest withUserEmail(String email) {
+            return new NoteRequest(project, repository, email, tool, featureKey, summary, nextSteps, blockers, decisions,
+                    reason, requestedBy, requirementVersion);
+        }
     }
 
     public record NoteAnswer(String project, String featureKey, String text, Long id) {

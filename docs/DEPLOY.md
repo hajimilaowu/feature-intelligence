@@ -88,6 +88,12 @@ curl -X POST $FI/api/v1/admin/tokens -H "X-Admin-Token: $FI_ADMIN_TOKEN" \
 curl -X DELETE $FI/api/v1/admin/tokens/<id> -H "X-Admin-Token: $FI_ADMIN_TOKEN"   # revoke
 ```
 
+With sign-in on, developers make their own **personal token** on the "我的 Feature" page; requests made with it always
+act as that person, whatever git email the client sends. An administrator can also issue one with
+`{"name":"...","ownerEmail":"zhang.wei@example.com"}`. Set `FI_PERSONAL_TOKENS=required` to make personal tokens
+mandatory for handling notifications and writing progress or requirement changes (shared tokens then only record AI
+sessions, without a person).
+
 Each developer installs the hook once per clone (Python 3, no packages):
 
 ```bash

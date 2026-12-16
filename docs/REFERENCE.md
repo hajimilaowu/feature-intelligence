@@ -16,7 +16,7 @@ Configuration (environment variables): `FI_DB_URL`, `FI_DB_USER`, `FI_DB_PASSWOR
 `FI_GIT_WORKSPACE`, `FI_SCAN_INTERVAL` (default `10m`, `0` turns scheduled scanning off), `FI_DEMO_ENABLED`, `FI_DEMO_BOOTSTRAP`, `FI_ADMIN_TOKEN` (enables `/api/v1/admin/tokens`),
 `FI_INGEST_AUTH` (`required` by default; the `demo` profile turns it `off`), `FI_GITHUB_WEBHOOK_SECRET`,
 `FI_LOGIN` (`auto`, `oidc` or `off`), `FI_OIDC_ISSUER`, `FI_OIDC_CLIENT_ID`, `FI_OIDC_CLIENT_SECRET`, `FI_OIDC_EMAIL_CLAIM`,
-`FI_FORWARD_HEADERS`, `FI_NOTIFY_WEBHOOK_URL`, `FI_NOTIFY_WEBHOOK_TYPE`, `FI_NOTIFY_WEBHOOK_SECRET`, `FI_PUBLIC_URL` (chat-bot push, see [IMPACT-FOLLOW-UP.md](IMPACT-FOLLOW-UP.md)). Work-chat and feature-key settings (`FI_CHAT_NAME`, `FI_CHAT_URL_TEMPLATE`, `FI_FEATURE_KEY_PREFIXES`) are described in [DEPLOY.md](DEPLOY.md). With Docker Compose put them in `.env` (see [.env.example](../.env.example)).
+`FI_FORWARD_HEADERS`, `FI_PERSONAL_TOKENS` (`optional` or `required`), `FI_NOTIFY_WEBHOOK_URL`, `FI_NOTIFY_WEBHOOK_TYPE`, `FI_NOTIFY_WEBHOOK_SECRET`, `FI_PUBLIC_URL` (chat-bot push, see [IMPACT-FOLLOW-UP.md](IMPACT-FOLLOW-UP.md)). Work-chat and feature-key settings (`FI_CHAT_NAME`, `FI_CHAT_URL_TEMPLATE`, `FI_FEATURE_KEY_PREFIXES`) are described in [DEPLOY.md](DEPLOY.md). With Docker Compose put them in `.env` (see [.env.example](../.env.example)).
 
 ## Key APIs
 
