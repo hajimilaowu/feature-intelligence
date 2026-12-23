@@ -15,9 +15,11 @@ import type {
   RequirementChange,
   NotificationStatus,
   NotificationTransition,
+  LocalRepository,
   LookupResult,
   PersonInfo,
   Project,
+  ScanReport,
   SessionInfo,
   TestPlan,
 } from './types';
@@ -71,6 +73,21 @@ export const api = {
   logout: () =>
     request<{ redirect: string }>('/logout', { method: 'POST', headers: { Accept: 'application/json' } }),
   projects: () => request<Project[]>('/api/v1/projects'),
+  createProject: (key: string, name: string) =>
+    request<Project>('/api/v1/projects', { method: 'POST', body: JSON.stringify({ key, name }) }),
+  registerRepository: (project: string, repository: { name: string; location: string; integrationBranches: string[] }) =>
+    request<CodeRepository>(`/api/v1/projects/${p(project)}/repositories`, {
+      method: 'POST',
+      body: JSON.stringify(repository),
+    }),
+  updateIntegrationBranches: (id: number, integrationBranches: string[]) =>
+    request<CodeRepository>(`/api/v1/repositories/${id}/integration-branches`, {
+      method: 'PUT',
+      body: JSON.stringify({ integrationBranches }),
+    }),
+  scanProject: (project: string) => request<ScanReport[]>(`/api/v1/projects/${p(project)}/scan`, { method: 'POST' }),
+  /** Only on someone's own computer. */
+  findLocalRepositories: (folder: string) => request<LocalRepository[]>(`/api/v1/local/repositories?folder=${p(folder)}`),
   featureMap: (project: string) => request<FeatureMap>(`/api/v1/projects/${p(project)}/map`),
   repositories: (project: string) => request<CodeRepository[]>(`/api/v1/projects/${p(project)}/repositories`),
   features: (project: string, ownerId?: number) =>

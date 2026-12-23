@@ -26,7 +26,7 @@ class ScheduledScannerTest {
 
     private static CodeRepository repo(long id, Instant lastScannedAt) {
         return new CodeRepository(id, 1, "repo-" + id, "https://example.com/repo-" + id + ".git", "/tmp/repo-" + id,
-                "develop", List.of("develop"), lastScannedAt);
+                "develop", List.of("develop"), lastScannedAt, null);
     }
 
     @Test
@@ -69,7 +69,7 @@ class ScheduledScannerTest {
 
     @Test
     void missingIntervalMeansOff() {
-        assertThat(new GitProperties(null, null, null, null).scheduledScanEnabled()).isFalse();
-        assertThat(new GitProperties(null, null, null, Duration.ofMinutes(5)).scheduledScanEnabled()).isTrue();
+        assertThat(new GitProperties(null, null, null, null, false).scheduledScanEnabled()).isFalse();
+        assertThat(new GitProperties(null, null, null, Duration.ofMinutes(5), false).scheduledScanEnabled()).isTrue();
     }
 }

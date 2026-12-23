@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
+import { localInstallCommand } from './components/LocalInstallCard';
 import type { AiSession, ChangeNotification, ChangeView, FeatureDetail, FeatureMap } from './types';
 
 const zhang = { id: 1, name: '张伟', email: 'zhang.wei@demo.local' };
@@ -313,6 +314,65 @@ describe('App', () => {
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: '生成演示项目' }));
     await waitFor(() => expect(calls.some((c) => c.url === '/api/v1/demo/bootstrap' && c.method === 'POST')).toBe(true));
+  });
+
+  it('adds repositories found on this computer, shows what failed and offers the AI tool command', async () => {
+    let created = false;
+    const calls = mockFetch((url, init) => {
+      if (url === '/api/v1/session')
+        return { login: 'OFF', user: null, loginUrl: null, logoutUrl: null, local: true, demo: false };
+      if (url === '/api/v1/projects' && init?.method === 'POST') {
+        created = true;
+        return { id: 1, key: 'mine', name: '我的项目', description: null };
+      }
+      if (url === '/api/v1/projects') return created ? [{ id: 1, key: 'mine', name: '我的项目', description: null }] : [];
+      if (url.startsWith('/api/v1/local/repositories'))
+        return [
+          { name: 'pay', path: 'E:\\own\\pay', integrationBranches: ['develop'], registeredIn: null },
+          { name: 'broken', path: 'E:\\own\\broken', integrationBranches: ['main'], registeredIn: null },
+          { name: 'web', path: 'E:\\own\\web', integrationBranches: ['main'], registeredIn: null },
+        ];
+      if (url === '/api/v1/projects/mine/repositories' && init?.method === 'POST')
+        return JSON.parse(String(init.body)).name === 'broken' ? undefined : {};
+      if (url === '/api/v1/projects/mine/repositories')
+        return [
+          { id: 1, name: 'pay', location: 'E:\\own\\pay', integrationBranches: ['main', 'develop'], lastScannedAt: null, lastScanError: '磁盘读不了' },
+        ];
+      if (url === '/api/v1/projects/mine/scan') return [{ repositoryId: 1, repositoryName: 'pay', newCommits: 12, error: null }];
+      if (url === '/api/v1/projects/mine/map') return { ...map, project: { key: 'mine', name: '我的项目', description: null } };
+      return undefined;
+    });
+    render(<App />);
+    await userEvent.type(await screen.findByLabelText('代码所在的文件夹'), 'E:\\own');
+    expect(screen.queryByRole('button', { name: '生成演示项目' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '查找仓库' }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: /pay/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /broken/ }));
+    const branches = screen.getByLabelText('pay 的集成分支');
+    await userEvent.clear(branches);
+    await userEvent.type(branches, 'main，develop');
+    await userEvent.click(screen.getByRole('button', { name: '添加并扫描（2 个）' }));
+
+    expect(await screen.findByText('已扫描 1 个仓库，新读到 12 次提交。')).toBeInTheDocument();
+    expect(screen.getByText('broken：not found')).toBeInTheDocument();
+    expect(await screen.findByText('最近一次扫描失败：磁盘读不了')).toBeInTheDocument();
+    const posted = calls.filter((c) => c.url === '/api/v1/projects/mine/repositories' && c.method === 'POST');
+    expect(posted.map((c) => JSON.parse(c.body!))[0]).toEqual({
+      name: 'pay',
+      location: 'E:\\own\\pay',
+      integrationBranches: ['main', 'develop'],
+    });
+    expect(posted).toHaveLength(2);
+    expect(screen.getByLabelText('安装命令')).toHaveTextContent('--repo "E:\\own\\pay"');
+  });
+
+  it('writes the install command for the shell in use', () => {
+    const paths = ['E:\\own\\a', 'E:\\own\\b c'];
+    expect(localInstallCommand('http://localhost:8080', 'codex', paths, true)).toBe(
+      'curl.exe -fsS http://localhost:8080/api/v1/harness/fi-hook.py -o "$HOME\\fi-hook.py"\n' +
+        'py "$HOME\\fi-hook.py" install --tool codex --url http://localhost:8080 --repo "E:\\own\\a" --repo "E:\\own\\b c"',
+    );
+    expect(localInstallCommand('http://x', 'pi', ['/w/a'], false)).toContain('python3 /tmp/fi-hook.py install --tool pi');
   });
 
   it('shows the feature map grouped by domain with personal work highlighted', async () => {

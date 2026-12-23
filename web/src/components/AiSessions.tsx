@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { AiSession } from '../types';
 
-const toolLabel: Record<string, string> = {
+export const toolLabel: Record<string, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
   opencode: 'OpenCode',
   pi: 'Pi',
 };
 
-function formatTime(iso: string): string {
+export function formatTime(iso: string): string {
   return new Date(iso).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 

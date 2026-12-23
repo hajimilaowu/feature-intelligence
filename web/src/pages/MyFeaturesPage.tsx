@@ -119,9 +119,13 @@ export function MyFeaturesPage({ map, viewer, onChanged }: Props) {
           <AiSessions
             project={map.project.key}
             personId={me}
-            emptyText="还没有记录到你的 AI 会话。按下面的命令接入以后，新开的会话会出现在这里。"
+            emptyText="还没有记录到你的 AI 会话。接入 AI 工具以后，新开的会话会出现在这里。"
           />
-          <HarnessInstallCard signedIn={viewer.signedIn} />
+          {viewer.local ? (
+            <p className="muted">在「仓库」页可以把本机仓库一次接入你的 AI 工具。</p>
+          ) : (
+            <HarnessInstallCard signedIn={viewer.signedIn} />
+          )}
         </section>
       )}
     </div>

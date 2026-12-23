@@ -258,3 +258,14 @@ a.button {
   padding-left: 1rem;
   color: var(--warn, #b45309);
 }
+
+/* Repositories */
+.repositories section { margin-bottom: 16px; }
+.repositories .error { margin: 6px 0; word-break: break-word; }
+.repository-choices { margin: 12px 0 8px; }
+.repository-choices li { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.repository-choices input:not([type='checkbox']) { font: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; width: 160px; }
+.repositories .install-card h3 { margin: 0 0 4px; }
+.repositories .inline-form input { flex: 1 1 260px; }
+.repositories .inline-form label input { flex: none; min-width: 120px; width: 160px; }
+.repositories button { margin-left: 0; }

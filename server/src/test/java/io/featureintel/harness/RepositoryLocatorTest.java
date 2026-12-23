@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RepositoryLocatorTest {
 
     static CodeRepository repo(long id, long project, String name, String location, String localPath) {
-        return new CodeRepository(id, project, name, location, localPath, "develop", List.of("develop"), null);
+        return new CodeRepository(id, project, name, location, localPath, "develop", List.of("develop"), null, null);
     }
 
     @Test

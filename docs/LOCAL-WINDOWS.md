@@ -26,35 +26,29 @@ java -jar feature-intelligence-local.jar --local
 
 ## 3. 接入自己的仓库
 
-另开一个 PowerShell 窗口，把 `E:\own` 下的仓库注册进来（路径用正斜杠，`name` 写文件夹名）。
-`integrationBranches` 写你的集成分支：只有 main 就写 `["main"]`，有 develop 就写 `["develop","main"]`。
+第一次打开网页会直接进入接入页面（以后在「仓库」页）：
 
-```powershell
-$FI = "http://localhost:8080"
-Invoke-RestMethod -Method Post "$FI/api/v1/projects" -ContentType "application/json" `
-  -Body '{"key":"mine","name":"My projects"}'
-Invoke-RestMethod -Method Post "$FI/api/v1/projects/mine/repositories" -ContentType "application/json" `
-  -Body '{"name":"feature-intelligence","location":"E:/own/feature-intelligence","integrationBranches":["main"]}'
-Invoke-RestMethod -Method Post "$FI/api/v1/projects/mine/scan"
-```
+1. 填放代码的文件夹，例如 `E:\own`，点「查找仓库」。
+2. 勾选要接入的仓库。集成分支会自动猜好（有 develop 用 develop，否则用 main），不对就改。
+3. 点「添加并扫描」。
 
-刷新网页就能看到功能地图和模块负责人，之后每 2 分钟自动重扫。服务读的是本地仓库里的分支和 `origin/*`，
-远程上的新提交在本地 `git fetch` 之后就能看到。
+扫描完切到「项目功能地图」，就能看到功能、模块和负责人。之后每 2 分钟自动重扫。
+
+**不用手动 pull。** 每次扫描前会用你电脑上的 git 去远程取一次最新提交，同事合入的改动会自动发现。取回来的内容放在单独的位置
+（`refs/feature-intelligence/`），不改你的分支、工作目录和 `origin/*`。需要登录才能访问的远程，用的是你平时 git 已经保存的登录信息，
+没有保存就跳过，不会弹窗。想关掉的话，启动前设置 `$env:FI_GIT_AUTO_FETCH="false"`。
 
 **Feature 怎么来的：** 分支名带工单号就会自动建成 Feature，例如 `feature/FI-101-glossary`。
 想让提交说明里的工单号（`FI-101 业务词表接口`）也算，启动前先设置 `$env:FI_FEATURE_KEY_PREFIXES="FI"`（多个用逗号分隔）。
 
 ## 4. 接入 AI 工具
 
-在**每个要用的仓库目录里**装一次：
+需要 Python 3（没有的话先运行 `winget install Python.Python.3.13`，再重新打开 PowerShell）。
 
-```powershell
-cd E:\own\feature-intelligence
-curl.exe -fsS http://localhost:8080/api/v1/harness/fi-hook.py -o $HOME\fi-hook.py
-py $HOME\fi-hook.py install --tool claude-code --url http://localhost:8080
-# 也可以 --tool codex | opencode | pi；没有 py 就用 python
-py $HOME\fi-hook.py context     # 看看新会话会拿到什么上下文，确认能连上
-```
+「仓库」页下方会生成两行命令，已经带上你接入的所有仓库。选好用的工具（Claude Code、Codex、OpenCode 或 Pi），
+复制到 PowerShell 里运行一次，所有仓库就都接好了。新增仓库后再运行一次。
+
+想看看新会话会拿到什么内容，在仓库目录里运行 `py $HOME\fi-hook.py context`。
 
 本机模式不用令牌。以后把服务部署给团队、开了公司账号登录，就在网页「我的 Feature」页点「生成我的个人令牌」，
 页面给出的安装命令里已经带上令牌；用个人令牌记录的进度和影响处理都算在你本人名下。
@@ -75,12 +69,13 @@ py $HOME\fi-hook.py context     # 看看新会话会拿到什么上下文，确�
 
 ## 常见问题
 
-- **注册仓库报 `Not a git repository`：** 路径要指向仓库根目录（里面有 `.git` 的那一层），例如 `E:/own/feature-intelligence`。
+- **查找仓库时少了某个仓库：** 只往下找三层文件夹，直接填更里面的那层再找一次。
+- **仓库显示「最近一次扫描失败」：** 后面会写原因，常见的是文件夹被移走或改名了。一个仓库失败不影响其他仓库。
 - **启动时报 PostgreSQL 起不来：** 多半是上次没退干净，或者已经开着一个。关掉所有 `java` 窗口再启动；还不行就把报错发出来。
   Windows 版 PostgreSQL 需要 Microsoft Visual C++ 运行库，一般电脑都有，没有的话装一下 `winget install Microsoft.VCRedist.2015+.x64`。
-- **`fi-hook.py context` 说找不到仓库：** 本机模式下服务按文件夹名认仓库，注册时的 `name` 要和本地文件夹名一致
-  （上面例子都是 `feature-intelligence`）。
-- **中文乱码：** 用 PowerShell 7（`pwsh`），或者先运行 `chcp 65001`。
+- **`fi-hook.py context` 说找不到仓库：** 说明当前文件夹还没有接入，到网页「仓库」页添加。
+- **中文乱码：** 先重新运行一次「仓库」页的安装命令，更新到 0.8.0 以上的脚本。PowerShell 窗口里显示乱码时，用 PowerShell 7（`pwsh`），
+  或者先运行 `chcp 65001`。
 - **升级：** 重新下载 jar 覆盖后启动，数据库迁移自动执行，数据保留。想从头来就删掉 `C:\Users\<你>\.feature-intelligence`。
 - **已经有 Docker：** 也可以 `git clone` 后把 `docker-compose.local.example.yml` 复制成 `docker-compose.override.yml`，
   再 `docker compose up -d --build`，仓库路径写 `/repos/<文件夹名>`。

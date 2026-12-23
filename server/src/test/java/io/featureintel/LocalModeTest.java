@@ -19,6 +19,7 @@ class LocalModeTest {
     void localDefaultsKeepEverythingOnThisComputer() {
         Map<String, String> d = LocalMode.defaults("jdbc:postgresql://localhost:54329/postgres", Path.of("/home/me/.feature-intelligence"));
         assertThat(d).containsEntry("server.address", "127.0.0.1").containsEntry("FI_LOGIN", "off")
+                .containsEntry("FI_LOCAL", "true").containsEntry("FI_GIT_AUTO_FETCH", "true")
                 .containsEntry("FI_INGEST_AUTH", "off").containsEntry("FI_DB_URL", "jdbc:postgresql://localhost:54329/postgres");
         assertThat(d.get("FI_GIT_WORKSPACE")).endsWith("work");
     }

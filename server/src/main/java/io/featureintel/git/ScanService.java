@@ -2,13 +2,15 @@ package io.featureintel.git;
 
 import io.featureintel.people.PersonService;
 import io.featureintel.project.ProjectService;
+import io.featureintel.shared.NotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.file.Path;
 import java.sql.Timestamp;
@@ -42,10 +44,13 @@ public class ScanService {
     private final ProjectService projects;
     private final GitProperties properties;
     private final ApplicationEventPublisher events;
+    private final TransactionTemplate transactions;
+    private final LocalFetcher fetcher;
     private final GitScanner scanner = new GitScanner();
 
     ScanService(JdbcClient jdbc, JdbcTemplate template, GitQueries queries, PersonService people,
-                ProjectService projects, GitProperties properties, ApplicationEventPublisher events) {
+                ProjectService projects, GitProperties properties, ApplicationEventPublisher events,
+                TransactionTemplate transactions, LocalFetcher fetcher) {
         this.jdbc = jdbc;
         this.template = template;
         this.queries = queries;
@@ -53,14 +58,36 @@ public class ScanService {
         this.projects = projects;
         this.properties = properties;
         this.events = events;
+        this.transactions = transactions;
+        this.fetcher = fetcher;
     }
 
     public BranchClassifier classifier() {
         return new BranchClassifier(properties.featureBranchPattern(), properties.mainBranches());
     }
 
-    @Transactional
+    /** Scans one repository in its own transaction. A failure is kept on the repository, so the web page can show it. */
     public ScanReport scan(long repositoryId) {
+        try {
+            return transactions.execute(status -> doScan(repositoryId));
+        } catch (NotFoundException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            // Inside a caller's transaction everything rolls back together, so there is nothing to record.
+            if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+                jdbc.sql("update code_repository set last_scan_error = ? where id = ?")
+                        .params(reason(e), repositoryId).update();
+            }
+            throw e;
+        }
+    }
+
+    private static String reason(RuntimeException e) {
+        String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        return message.length() > 500 ? message.substring(0, 500) : message;
+    }
+
+    private ScanReport doScan(long repositoryId) {
         long started = System.currentTimeMillis();
         CodeRepository repo = queries.repository(repositoryId);
         // Lock the repository row so concurrent scans of the same repository serialise.
@@ -68,6 +95,8 @@ public class ScanService {
 
         if (RepositoryService.isRemote(repo.location())) {
             GitScanner.cloneOrFetch(repo.location(), Path.of(repo.localPath()));
+        } else if (properties.autoFetch()) {
+            fetcher.fetch(Path.of(repo.localPath()));
         }
 
         BranchClassifier classifier = classifier();
@@ -90,20 +119,32 @@ public class ScanService {
         persistExclusiveCommits(repo, snap);
         int changes = persistIntegrationChanges(repo, snap, previousIntegrationHeads, moduleIds, classifier);
 
-        jdbc.sql("update code_repository set last_scanned_at = now(), default_branch = ?, updated_at = now() where id = ?")
+        jdbc.sql("update code_repository set last_scanned_at = now(), last_scan_error = null, default_branch = ?, updated_at = now() where id = ?")
                 .params(snap.referenceBranch(), repositoryId).update();
 
         events.publishEvent(new RepositoryScanned(repo.projectId(), repositoryId, snap.newCommits().size()));
         ScanReport report = new ScanReport(repositoryId, repo.name(), snap.referenceBranch(), snap.branches().size(), deleted,
-                snap.newCommits().size(), moduleIds.size(), rules, System.currentTimeMillis() - started);
+                snap.newCommits().size(), moduleIds.size(), rules, System.currentTimeMillis() - started, null);
         log.info("Scanned {}: {} ({} new integration changes)", repo.name(), report, changes);
         return report;
     }
 
-    @Transactional
+    /** Scans every repository of a project. One that fails is reported with its error and does not stop the others. */
     public List<ScanReport> scanProject(String projectKey) {
         long projectId = projects.getByKey(projectKey).id();
-        return queries.repositories(projectId).stream().map(r -> scan(r.id())).toList();
+        List<ScanReport> reports = new ArrayList<>();
+        for (CodeRepository repo : queries.repositories(projectId)) {
+            try {
+                reports.add(scan(repo.id()));
+            } catch (RuntimeException e) {
+                if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                    throw e; // the caller's transaction is already marked for rollback
+                }
+                log.warn("Scan of {} failed: {}", repo.name(), e.getMessage(), e);
+                reports.add(ScanReport.failed(repo, reason(e)));
+            }
+        }
+        return reports;
     }
 
     private Map<String, Long> persistModules(CodeRepository repo, GitScanner.Snapshot snap) {

@@ -73,6 +73,8 @@ final class LocalMode {
         p.put("FI_INGEST_AUTH", "off");
         p.put("FI_SCAN_INTERVAL", "2m");
         p.put("FI_GIT_WORKSPACE", home.resolve("work").toString());
+        p.put("FI_GIT_AUTO_FETCH", "true");
+        p.put("FI_LOCAL", "true");
         p.put("server.address", "127.0.0.1");
         return p;
     }

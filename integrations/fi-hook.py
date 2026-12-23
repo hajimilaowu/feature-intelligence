@@ -54,6 +54,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import locale
 import os
 import re
 import shutil
@@ -64,7 +65,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 HOME_DIR = Path(os.environ.get("FI_HOME", Path.home() / ".feature-intelligence"))
 CONFIG_NAME = "feature-intelligence.json"
 MARKER = "fi-hook.py"
@@ -76,11 +77,32 @@ CODEX_EDIT_TOOLS = "apply_patch|Edit|Write"
 PATCH_FILE_RE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$|^\*\*\* Move to: (.+?)\s*$", re.MULTILINE)
 
 
+# ---------------------------------------------------------------- text in and out
+
+def use_utf8() -> None:
+    """AI tools speak UTF-8 on every platform, while Python on a Chinese Windows would read and write pipes as GBK."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+
+
+def read_piped_text() -> str:
+    """Text a person piped in, e.g. a log file: UTF-8, or else whatever this computer's own encoding is."""
+    data = sys.stdin.buffer.read()
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode(locale.getpreferredencoding(False), errors="replace")
+
+
 # ---------------------------------------------------------------- git helpers
 
 def git(cwd: str, *args: str) -> str | None:
     try:
-        out = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=3)
+        out = subprocess.run(["git", "-C", cwd, *args], capture_output=True, encoding="utf-8",
+                             errors="replace", timeout=3)
     except (OSError, subprocess.SubprocessError):
         return None
     if out.returncode != 0:
@@ -475,11 +497,21 @@ def plugin_source(tool: str, script: Path) -> str:
 
 
 def cmd_install(args: argparse.Namespace) -> int:
-    cwd = os.getcwd()
+    if not args.repo:
+        return install_in(os.getcwd(), args)
+    failed = 0
+    for path in args.repo:
+        print(f"== {path}")
+        failed += install_in(path, args) != 0
+        print()
+    return 1 if failed else 0
+
+
+def install_in(cwd: str, args: argparse.Namespace) -> int:
     repo = repo_info(cwd)
     gdir = git_dir(cwd)
     if not repo or not gdir:
-        print("Run this inside a git repository.", file=sys.stderr)
+        print(f"Not a git repository: {cwd}" if args.repo else "Run this inside a git repository.", file=sys.stderr)
         return 1
     root = Path(repo["root"])
     config_file = gdir / CONFIG_NAME
@@ -803,7 +835,7 @@ def cmd_impacts(args: argparse.Namespace) -> int:
 def cmd_who(args: argparse.Namespace) -> int:
     question = " ".join(args.question).strip()
     if not question and not sys.stdin.isatty():
-        question = sys.stdin.read().strip()
+        question = read_piped_text().strip()
     if not question:
         print("说一个功能、类名、接口路径或工单号，或者把报错粘贴进来：fi-hook.py who 岗位管理", file=sys.stderr)
         return 1
@@ -1099,6 +1131,8 @@ def main(argv: list[str]) -> int:
     install.add_argument("--project", help="project key, only needed if the repository is in several projects")
     install.add_argument("--token", help="API token (prefer the FI_TOKEN environment variable)")
     install.add_argument("--chat", help="your own work-chat handle, shown to colleagues who look you up")
+    install.add_argument("--repo", action="append", metavar="PATH",
+                         help="install in this repository instead of the current one; repeat for several")
     install.add_argument("--no-agent-tools", action="store_true",
                          help="do not add the find_owner MCP tool and the /who command")
     uninstall = sub.add_parser("uninstall", help="remove hooks from the current repository")
@@ -1123,6 +1157,7 @@ def main(argv: list[str]) -> int:
     req.add_argument("--feature", help="feature id, when not the current branch's")
     sub.add_parser("mcp", help="run the MCP server that gives AI tools the find_owner, impact and progress tools")
     sub.add_parser("version")
+    use_utf8()
     args = parser.parse_args(argv)
 
     if args.command == "hook":

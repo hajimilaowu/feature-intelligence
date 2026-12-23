@@ -10,11 +10,12 @@ import java.util.List;
  * @param workspace             directory where remote repositories are cloned
  * @param featureBranchPattern  regex with one capture group holding the feature key
  * @param mainBranches          names treated as MAIN
+ * @param autoFetch             fetch origin of repositories registered by local path before each scan, into refs of our own
  * @param scanInterval          how often every repository is rescanned; zero or negative turns the scheduled scan off
  */
 @ConfigurationProperties("fi.git")
 public record GitProperties(Path workspace, String featureBranchPattern, List<String> mainBranches,
-                            Duration scanInterval) {
+                            Duration scanInterval, boolean autoFetch) {
 
     public GitProperties {
         if (workspace == null) {

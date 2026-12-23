@@ -335,10 +335,7 @@ public class GitReader {
         try (Repository repo = new FileRepositoryBuilder().setMustExist(true)
                 .setGitDir(Files.isDirectory(dir.resolve(".git")) ? dir.resolve(".git").toFile() : dir.toFile())
                 .build()) {
-            ObjectId head = repo.resolve("refs/heads/" + repository.referenceBranch());
-            if (head == null) {
-                head = repo.resolve("refs/remotes/origin/" + repository.referenceBranch());
-            }
+            ObjectId head = GitScanner.branchHead(repo, repository.referenceBranch(), true);
             return head == null ? missing : query.run(repo, head);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to read " + repository.name(), e);

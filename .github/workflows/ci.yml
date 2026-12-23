@@ -47,3 +47,38 @@ jobs:
           git config --global user.email ci@example.invalid
           git config --global user.name CI
           python -m unittest discover -s integrations -p 'test_*.py' -v
+
+  windows-local:
+    # The one-file jar and the AI-tool script as someone on their own Windows computer uses them (docs/LOCAL-WINDOWS.md).
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Hook adapter tests
+        run: |
+          git config --global user.email ci@example.invalid
+          git config --global user.name CI
+          python -m unittest discover -s integrations -p "test_*.py" -v
+      - name: Build the standalone jar
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          (cd web && npm ci && npm run build)
+          (cd server && mvn -B -q -Pwith-web,standalone -DskipTests package)
+          cp server/target/feature-intelligence-server-*.jar feature-intelligence-local.jar
+      - name: Walk through the local guide
+        if: ${{ !cancelled() }}
+        run: python scripts/local_smoke.py feature-intelligence-local.jar

@@ -106,7 +106,7 @@ class FiHookTest(unittest.TestCase):
 
     def run_script(self, *args, stdin=""):
         return subprocess.run([sys.executable, str(HERE / "fi-hook.py"), *args], cwd=self.repo, env=self.env,
-                              input=stdin, capture_output=True, text=True, timeout=30)
+                              input=stdin, capture_output=True, encoding="utf-8", timeout=30)
 
     def install(self, tool):
         r = self.run_script("install", "--tool", tool, "--url", self.server.url, "--project", "fintrade")
@@ -114,6 +114,37 @@ class FiHookTest(unittest.TestCase):
 
     def hook(self, tool, event):
         return self.run_script("hook", tool, stdin=json.dumps(event))
+
+    # ---- encodings
+
+    def test_chinese_text_survives_a_computer_whose_encoding_is_gbk(self):
+        self.install("claude-code")
+        git(self.repo, "checkout", "-q", "-b", "feature/FT-003-对账单")
+        self.env["PYTHONIOENCODING"] = "gbk"
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "record_progress", "arguments": {"summary": "功能进度表完成"}}}
+        r = self.run_script("mcp", stdin=json.dumps(call, ensure_ascii=False) + "\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["result"]["content"][0]["text"], "已记录 功能进度表完成")
+        self.assertEqual(self.server.requests[-1][1]["repository"]["branch"], "feature/FT-003-对账单")
+        event = {"hook_event_name": "SessionStart", "session_id": "s", "cwd": str(self.repo), "source": "启动"}
+        r = self.run_script("hook", "claude-code", stdin=json.dumps(event, ensure_ascii=False))
+        self.assertIn("additionalContext", r.stdout)
+        self.assertEqual(self.server.requests[-1][1]["source"], "启动")
+        self.assertIn("张伟", self.run_script("who", stdin="对账管理页面报错").stdout)
+        self.assertEqual(self.server.requests[-1][1]["question"], "对账管理页面报错")
+
+    def test_install_in_several_repositories_at_once(self):
+        other = self.repo.parent / "other repo"
+        other.mkdir()
+        git(other, "init", "-q")
+        missing = self.repo.parent / "nope"
+        r = self.run_script("install", "--tool", "claude-code", "--url", self.server.url,
+                            "--repo", str(self.repo), "--repo", str(missing), "--repo", str(other))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("nope", r.stderr)
+        for repo in (self.repo, other):
+            self.assertTrue((repo / ".claude" / "settings.local.json").exists())
 
     # ---- parsing
 

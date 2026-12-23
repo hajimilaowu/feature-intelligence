@@ -117,6 +117,29 @@ class TimelineTest extends IntegrationTest {
     }
 
     @Test
+    void aFeatureWhoseMergeWasRevertedIsBackInDevelopment() throws Exception {
+        repo.merge("feature/FT-002-cashflow-rounding", "develop");
+        scans.scan(registered.id());
+        assertThat(timelines.stages(projectKey).get("FT-002").code()).isEqualTo("INTEGRATED");
+        repo.commit("alice", "cashflow/src/B.java", "b", "FT-002 follow-up");
+        scans.scan(registered.id());
+        repo.revert("alice", repo.head("develop"));
+        scans.scan(registered.id());
+        // One of the two merges still stands.
+        assertThat(timelines.stages(projectKey).get("FT-002").code()).isEqualTo("INTEGRATED");
+
+        repo.checkout("feature/FT-030-direct", true).checkout("develop", false)
+                .commit("carol", "cashflow/src/D.java", "d", "FT-030 direct change");
+        scans.scan(registered.id());
+        assertThat(timelines.stages(projectKey).get("FT-030").code()).isEqualTo("INTEGRATED");
+        repo.revert("alice", repo.head("develop"));
+        scans.scan(registered.id());
+        Timeline.Stage stage = timelines.stages(projectKey).get("FT-030");
+        assertThat(stage.code()).isEqualTo("IN_DEVELOPMENT");
+        assertThat(stage.detail()).contains("回滚");
+    }
+
+    @Test
     void theOverviewPutsWhatNeedsSomeoneFirst() throws Exception {
         long ft002 = features.get(projectId, "FT-002").id();
         long carol = people.byEmail(projectId, "carol@test.local").orElseThrow().id();
