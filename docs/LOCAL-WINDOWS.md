@@ -1,6 +1,6 @@
 # 在自己的 Windows 电脑上试用
 
-适合一个人先用起来：一个 jar 文件，只要装 Java，直接扫描 `E:\own` 下自己的仓库。
+适合一个人先用起来：一个 jar 文件，只要装 Java，直接扫描 `D:\code` 下自己的仓库。
 团队部署（公司账号登录、个人令牌）见 [DEPLOY.md](DEPLOY.md)。
 
 ## 1. 安装 Java 21 并下载
@@ -12,12 +12,12 @@ winget install EclipseAdoptium.Temurin.21.JDK     # 装好后重新打开 PowerS
 ```
 
 到仓库的 [Releases](https://github.com/hajimilaowu/feature-intelligence/releases/tag/local-latest) 下载
-`feature-intelligence-local.jar`（每次 main 更新都会自动重新打包），放到 `E:\own`。
+`feature-intelligence-local.jar`（每次 main 更新都会自动重新打包），放到 `D:\code`。
 
 ## 2. 启动
 
 ```powershell
-cd E:\own
+cd D:\code
 java -jar feature-intelligence-local.jar --local
 ```
 
@@ -28,7 +28,7 @@ java -jar feature-intelligence-local.jar --local
 
 第一次打开网页会直接进入接入页面（以后在「仓库」页）：
 
-1. 填放代码的文件夹，例如 `E:\own`，点「查找仓库」。
+1. 填放代码的文件夹，例如 `D:\code`，点「查找仓库」。
 2. 勾选要接入的仓库。集成分支会自动猜好（有 develop 用 develop，否则用 main），不对就改。
 3. 点「添加并扫描」。
 
