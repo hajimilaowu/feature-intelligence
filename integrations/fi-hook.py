@@ -92,9 +92,10 @@ def read_piped_text() -> str:
     """Text a person piped in, e.g. a log file: UTF-8, or else whatever this computer's own encoding is."""
     data = sys.stdin.buffer.read()
     try:
-        return data.decode("utf-8-sig")
+        text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return data.decode(locale.getpreferredencoding(False), errors="replace")
+        text = data.decode(locale.getpreferredencoding(False), errors="replace")
+    return text.replace("\r\n", "\n")
 
 
 # ---------------------------------------------------------------- git helpers

@@ -370,6 +370,8 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
         r = self.run_script("who", stdin=trace)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.server.requests[-1][1]["question"], trace.strip())
+        self.run_script("who", stdin=trace.replace("\n", "\r\n"))  # piped from a file with Windows line ends
+        self.assertEqual(self.server.requests[-1][1]["question"], trace.strip())
 
     def test_who_explains_what_is_missing(self):
         r = self.run_script("who", "岗位管理")
