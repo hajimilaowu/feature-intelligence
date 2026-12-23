@@ -9,6 +9,10 @@ It reads your team's Git history, so nobody has to keep an owner list up to date
 
 ![Asking /who in Claude Code returns the person to message, a backup and their chat handles](docs/images/who-demo.svg)
 
+Testers and product people install nothing; they search on a web page (Chinese interface, fictional demo data):
+
+![Searching for "the limit-management screen throws an error" returns the owner, a backup and their contacts](docs/images/find-owner.png)
+
 ## Why
 
 In a team of fifty or a hundred developers, "who owns this?" is a daily question. `git blame` shows the last person who
@@ -40,11 +44,26 @@ picked (wrote this code, did this ticket, maintains this module) and shows the e
 
 - **Not a ticketing or hand-over tool.** It tells you who to talk to; the conversation happens in your existing chat app.
 - **Not a way for managers to watch developers.** With sign-in on, each person sees only their own AI sessions.
-  The AI-tool plugin sends branch names and edited file paths, never prompts, replies or transcripts.
-- **Not a SaaS.** It runs on your own server and makes no outbound calls except fetching your Git repositories and
-  talking to your identity provider.
+  By itself the AI-tool plugin sends session details (ID, tool, model), your git email and chat handle, repository details
+  (address, branch, commit) and edited file paths. Lookups you make, and progress or requirement changes you have the AI
+  record, also go only to your own server. Prompts, replies and transcripts are never sent.
+- **Not a SaaS.** It runs on your own server and makes no outbound calls except fetching your Git repositories,
+  talking to your identity provider, and posting to a group-chat bot if you configure one.
 
 ## Try it in one minute
+
+**Without Docker:** install Java 21, download
+[feature-intelligence-local.jar](https://github.com/hajimilaowu/feature-intelligence/releases/tag/local-latest)
+(about 160 MB, database included) and run:
+
+```bash
+java "-Dspring.profiles.active=demo" -jar feature-intelligence-local.jar --local
+```
+
+Data goes to `.feature-intelligence` in your home folder; stop the server and delete that folder to start over.
+The three demo repositories are generated under `feature-intelligence-demo` in the system temp folder.
+
+**With Docker:** the first run downloads dependencies and builds, so allow a few extra minutes.
 
 ```bash
 git clone https://github.com/hajimilaowu/feature-intelligence.git
@@ -88,8 +107,10 @@ and [docs/PHASE-2.md](docs/PHASE-2.md).
 ## Status
 
 Version 0.1, early. CI runs about 160 server, web and plugin tests, and the find-owner flow has been tried on the demo and
-on a sample payments repository ([notes](docs/DOGFOOD.md)). It has not yet run inside a real company. If you try it on your
-team's repositories, an issue saying what worked and what didn't helps more than anything else.
+on a sample payments repository ([notes](docs/DOGFOOD.md)). It has not yet run inside a real company.
+The AI-tool plugin is tested with simulated hook events, not yet in a full live Claude Code session, and Windows user names
+with Chinese characters are untested. If you try it on your team's
+repositories, an issue saying what worked and what didn't helps more than anything else.
 
 Stack: Java 21, Spring Boot 4 with Spring Modulith, PostgreSQL 16, JGit, React and Vite. One container plus PostgreSQL.
 

@@ -175,6 +175,17 @@ class FiHookTest(unittest.TestCase):
         files = fi_hook.edited_files({"cwd": str(self.repo), "tool_input": {"command": patch}}, str(self.repo))
         self.assertEqual(files, ["cashflow/src/A.java", "ledger/src/New.java", "old/Name.java", "new/Name.java"])
 
+    def test_remote_url_is_sent_without_credentials(self):
+        for url, sent in [
+            ("https://me:ghp_x@git.example.internal/a/b.git", "https://git.example.internal/a/b.git"),
+            ("https://tok@git.example.internal:8443/a/b.git", "https://git.example.internal:8443/a/b.git"),
+            ("https://me:p@ss@git.example.internal/a.git", "https://git.example.internal/a.git"),
+            ("https://git.example.internal/a/b@2.git", "https://git.example.internal/a/b@2.git"),
+        ]:
+            git(self.repo, "remote", "set-url", "origin", url)
+            self.assertEqual(fi_hook.repo_info(str(self.repo))["remoteUrl"], sent)
+        self.assertIsNone(fi_hook.without_credentials(None))
+
     # ---- install / uninstall
 
     def test_install_merges_with_user_hooks_and_is_idempotent(self):

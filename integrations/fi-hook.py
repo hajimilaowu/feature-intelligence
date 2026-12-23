@@ -65,7 +65,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 HOME_DIR = Path(os.environ.get("FI_HOME", Path.home() / ".feature-intelligence"))
 CONFIG_NAME = "feature-intelligence.json"
 MARKER = "fi-hook.py"
@@ -112,13 +112,18 @@ def git(cwd: str, *args: str) -> str | None:
     return value or None
 
 
+def without_credentials(url: str | None) -> str | None:
+    """Some clones keep a user name and token in the remote URL (https://user:token@host/...); never send those."""
+    return re.sub(r"^(https?://)[^/]*@", r"\1", url, flags=re.IGNORECASE) if url else url
+
+
 def repo_info(cwd: str) -> dict | None:
     root = git(cwd, "rev-parse", "--show-toplevel")
     if not root:
         return None
     return {
         "root": root,
-        "remoteUrl": git(root, "remote", "get-url", "origin"),
+        "remoteUrl": without_credentials(git(root, "remote", "get-url", "origin")),
         "branch": git(root, "branch", "--show-current"),
         "headSha": git(root, "rev-parse", "HEAD"),
     }
