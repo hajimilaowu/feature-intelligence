@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 @Service
 public class RepositoryService {
 
-    private static final Pattern NAME = Pattern.compile("[A-Za-z0-9._-]{1,200}");
+    private static final Pattern NAME = Pattern.compile("[\\p{L}\\p{N}._ -]{1,200}");
 
     private final JdbcClient jdbc;
     private final ProjectService projects;
@@ -36,8 +36,9 @@ public class RepositoryService {
     @Transactional
     public CodeRepository register(String projectKey, String name, String location, List<String> integrationBranches) {
         Project project = projects.getByKey(projectKey);
-        if (name == null || !NAME.matcher(name).matches()) {
-            throw new BadRequestException("Repository name must match " + NAME.pattern());
+        // The name is also the folder a remote repository is cloned into, so "." and ".." are out.
+        if (name == null || !NAME.matcher(name).matches() || name.isBlank() || name.matches("\\.+")) {
+            throw new BadRequestException("仓库名只能包含文字、数字、空格、点、下划线和短横线");
         }
         String localPath;
         if (isRemote(location)) {
@@ -45,7 +46,7 @@ public class RepositoryService {
         } else {
             Path path = Path.of(location).toAbsolutePath().normalize();
             if (!Files.isDirectory(path) || !GitScanner.isGitRepository(path)) {
-                throw new BadRequestException("Not a git repository: " + location);
+                throw new BadRequestException("这里不是 Git 仓库（要填包含 .git 的那一层文件夹）：" + location);
             }
             localPath = path.toString();
         }

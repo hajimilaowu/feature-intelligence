@@ -171,13 +171,17 @@ public class TimelineService {
             String where = active.stream().map(Merge::releasedBranch).distinct().sorted().reduce((a, b) -> a + "、" + b).orElse("");
             return new Timeline.Stage("RELEASED", "已发布", "合入的改动都已进入 " + where, blockers, openImpacts, lastActivity);
         }
-        if (!merges.isEmpty() && unmerged == 0) {
-            return new Timeline.Stage("INTEGRATED", "已合入集成分支", merges.size() + " 次合入，分支上没有未合入的提交",
+        if (!active.isEmpty() && unmerged == 0) {
+            return new Timeline.Stage("INTEGRATED", "已合入集成分支", active.size() + " 次合入，分支上没有未合入的提交",
                     blockers, openImpacts, lastActivity);
         }
-        if (!merges.isEmpty()) {
-            return new Timeline.Stage("PARTLY_INTEGRATED", "部分合入", "已合入 " + merges.size() + " 次，"
+        if (!active.isEmpty()) {
+            return new Timeline.Stage("PARTLY_INTEGRATED", "部分合入", "已合入 " + active.size() + " 次，"
                     + branchesWithWork + " 个分支还有 " + unmerged + " 个提交未合入", blockers, openImpacts, lastActivity);
+        }
+        if (!merges.isEmpty() && unmerged == 0) {
+            return new Timeline.Stage("IN_DEVELOPMENT", "开发中", "合入过的改动已全部回滚，修好后需要重新合入", blockers,
+                    openImpacts, lastActivity);
         }
         if (unmerged > 0 || !notes.isEmpty()) {
             String d = unmerged > 0 ? branchesWithWork + " 个分支上有 " + unmerged + " 个提交还没合入" : "有开发进度记录，代码还没提交";

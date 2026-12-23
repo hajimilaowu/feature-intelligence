@@ -28,6 +28,8 @@ management:
         include: health,info
 
 fi:
+  # Set by --local: one person on their own computer. Turns on the "find repositories on this computer" page.
+  local: ${FI_LOCAL:false}
   contact:
     # The work chat your team messages each other in; lookups say "企业微信：zhangsan" with this name.
     chat-name: ${FI_CHAT_NAME:工作软件}
@@ -54,6 +56,9 @@ fi:
     # How often every repository is rescanned (e.g. 10m, 1h). Repositories a webhook scanned within
     # the last interval are skipped. 0 turns scheduled scanning off and leaves only webhooks and manual scans.
     scan-interval: ${FI_SCAN_INTERVAL:10m}
+    # Fetch origin of repositories registered by a path on this computer before each scan, so colleagues' merges are
+    # noticed without a manual "git fetch". Uses refs of its own and leaves branches and origin/* alone. On in --local.
+    auto-fetch: ${FI_GIT_AUTO_FETCH:false}
   demo:
     enabled: ${FI_DEMO_ENABLED:false}
     bootstrap-on-start: ${FI_DEMO_BOOTSTRAP:false}

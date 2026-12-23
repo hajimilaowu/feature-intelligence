@@ -29,6 +29,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -71,6 +72,7 @@ public class GitScanner {
                            Map<String, List<String>> exclusiveCommitsByBranch) {
     }
 
+    private static final String ORIGIN = Constants.R_REMOTES + "origin/";
     private static final Pattern REVIEWED_BY = Pattern.compile("(?im)^Reviewed-by:\\s*(.*?)\\s*<([^>]+)>\\s*$");
 
     /** Clones a remote repository into {@code target}, or fetches it when already cloned. */
@@ -101,13 +103,13 @@ public class GitScanner {
      * @param isShared           whether a branch name is shared (main / integration / release)
      */
     public Snapshot scan(Path repoDir, Set<String> knownShas, List<String> preferredReference,
-                         java.util.function.Predicate<String> isShared) {
+                         Predicate<String> isShared) {
         try (Repository repo = new FileRepositoryBuilder().setMustExist(true)
                 .setGitDir(Files.isDirectory(repoDir.resolve(".git")) ? repoDir.resolve(".git").toFile() : repoDir.toFile())
                 .build();
              RevWalk walk = new RevWalk(repo)) {
 
-            Map<String, ObjectId> heads = branchHeads(repo);
+            Map<String, ObjectId> heads = branchHeads(repo, isShared);
             List<ScannedBranch> branches = new ArrayList<>();
             for (var e : heads.entrySet()) {
                 RevCommit c = walk.parseCommit(e.getValue());
@@ -153,20 +155,58 @@ public class GitScanner {
         }
     }
 
-    /** Local branches, plus remote-tracking branches of origin that have no local counterpart. */
-    private static Map<String, ObjectId> branchHeads(Repository repo) throws IOException {
-        Map<String, ObjectId> heads = new TreeMap<>();
-        for (Ref ref : repo.getRefDatabase().getRefsByPrefix(Constants.R_HEADS)) {
-            heads.put(ref.getName().substring(Constants.R_HEADS.length()), ref.getObjectId());
+    /**
+     * Every branch once, whether it exists locally, on origin or both. People rarely pull their local develop or main,
+     * so when origin is ahead its head is used: that is where colleagues' merges arrive.
+     */
+    private static Map<String, ObjectId> branchHeads(Repository repo, Predicate<String> isShared) throws IOException {
+        Set<String> names = new TreeSet<>();
+        for (String prefix : List.of(Constants.R_HEADS, ORIGIN, LocalFetcher.FETCHED_REFS)) {
+            for (Ref ref : repo.getRefDatabase().getRefsByPrefix(prefix)) {
+                String name = ref.getName().substring(prefix.length());
+                if (prefix.equals(Constants.R_HEADS) || !name.equals("HEAD")) {
+                    names.add(name);
+                }
+            }
         }
-        String remotePrefix = Constants.R_REMOTES + "origin/";
-        for (Ref ref : repo.getRefDatabase().getRefsByPrefix(remotePrefix)) {
-            String name = ref.getName().substring(remotePrefix.length());
-            if (!name.equals("HEAD")) {
-                heads.putIfAbsent(name, ref.getObjectId());
+        Map<String, ObjectId> heads = new TreeMap<>();
+        for (String name : names) {
+            ObjectId head = branchHead(repo, name, isShared.test(name));
+            if (head != null) {
+                heads.put(name, head);
             }
         }
         return heads;
+    }
+
+    /**
+     * The commit a branch is at. The newer of the local branch and origin's wins. When both have commits the other lacks,
+     * a shared branch follows origin (what the team sees) and a personal branch follows the local clone.
+     */
+    static ObjectId branchHead(Repository repo, String name, boolean shared) throws IOException {
+        ObjectId tracking = objectId(repo, ORIGIN + name);
+        ObjectId fetched = objectId(repo, LocalFetcher.FETCHED_REFS + name);
+        ObjectId origin = newer(repo, fetched, tracking);
+        ObjectId local = objectId(repo, Constants.R_HEADS + name);
+        return shared ? newer(repo, origin, local) : newer(repo, local, origin);
+    }
+
+    /** The descendant of the two, or {@code preferred} when neither contains the other. */
+    private static ObjectId newer(Repository repo, ObjectId preferred, ObjectId other) throws IOException {
+        if (preferred == null || other == null) {
+            return preferred == null ? other : preferred;
+        }
+        if (preferred.equals(other)) {
+            return preferred;
+        }
+        try (RevWalk walk = new RevWalk(repo)) {
+            return walk.isMergedInto(walk.parseCommit(preferred), walk.parseCommit(other)) ? other : preferred;
+        }
+    }
+
+    private static ObjectId objectId(Repository repo, String refName) throws IOException {
+        Ref ref = repo.exactRef(refName);
+        return ref == null ? null : ref.getObjectId();
     }
 
     private static List<ScannedCommit> readNewCommits(Repository repo, Collection<ObjectId> heads, Set<String> knownShas) throws IOException {
@@ -309,7 +349,7 @@ public class GitScanner {
     }
 
     private static Map<String, List<String>> exclusiveCommits(Repository repo, Map<String, ObjectId> heads,
-                                                              java.util.function.Predicate<String> isShared) throws IOException {
+                                                              Predicate<String> isShared) throws IOException {
         Map<String, List<String>> result = new TreeMap<>();
         List<ObjectId> shared = heads.entrySet().stream().filter(e -> isShared.test(e.getKey())).map(Map.Entry::getValue).toList();
         for (var e : heads.entrySet()) {

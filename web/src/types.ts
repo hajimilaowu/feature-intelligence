@@ -158,8 +158,26 @@ export interface FeatureDetail {
 export interface CodeRepository {
   id: number;
   name: string;
+  location: string;
   integrationBranches: string[];
   lastScannedAt: string | null;
+  lastScanError: string | null;
+}
+
+/** A Git repository found on this computer. */
+export interface LocalRepository {
+  name: string;
+  path: string;
+  integrationBranches: string[];
+  /** Key of the project it already belongs to. */
+  registeredIn: string | null;
+}
+
+export interface ScanReport {
+  repositoryId: number;
+  repositoryName: string;
+  newCommits: number;
+  error: string | null;
 }
 
 export interface AiSession {
@@ -320,6 +338,10 @@ export interface SessionInfo {
   user: SignedInUser | null;
   loginUrl: string | null;
   logoutUrl: string | null;
+  /** Runs on the person's own computer (--local). */
+  local?: boolean;
+  /** Can generate the demo project. */
+  demo?: boolean;
 }
 
 /** Who is looking at the page. With login off people pick themselves; signed in, the server knows. */
@@ -329,6 +351,8 @@ export interface Viewer {
   personId: number | null;
   name?: string;
   email?: string | null;
+  /** The server runs on this person's own computer. */
+  local?: boolean;
 }
 
 export interface PersonInfo {

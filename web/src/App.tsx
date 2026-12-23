@@ -5,9 +5,10 @@ import { FeatureMapPage } from './pages/FeatureMapPage';
 import { MyFeaturesPage } from './pages/MyFeaturesPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { ProgressPage } from './pages/ProgressPage';
+import { RepositoriesPage } from './pages/RepositoriesPage';
 import { FindOwnerPage } from './pages/FindOwnerPage';
 
-type Tab = 'find' | 'progress' | 'map' | 'mine' | 'notifications';
+type Tab = 'find' | 'progress' | 'map' | 'mine' | 'notifications' | 'repositories';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'find', label: '找负责人' },
@@ -15,7 +16,10 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'map', label: '项目功能地图' },
   { id: 'mine', label: '我的 Feature' },
   { id: 'notifications', label: '变更通知中心' },
+  { id: 'repositories', label: '仓库' },
 ];
+
+const PROJECT_KEY = 'fi.project';
 
 /** Links from chat-bot pushes open a tab directly, e.g. /?tab=notifications. */
 function initialTab(): Tab {
@@ -37,6 +41,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [project, setProject] = useState<string | null>(null);
+  const [switches, setSwitches] = useState(0);
   const [map, setMap] = useState<FeatureMap | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loginError] = useState(() => new URLSearchParams(window.location.search).get('login_error'));
@@ -60,7 +65,10 @@ export default function App() {
       .projects()
       .then((list) => {
         setProjects(list);
-        setProject((current) => current ?? list[0]?.key ?? null);
+        setProject((current) => {
+          const wanted = current ?? localStorage.getItem(PROJECT_KEY);
+          return list.find((x) => x.key === wanted)?.key ?? list[0]?.key ?? null;
+        });
       })
       .catch((e: Error) => setError(e.message));
   }, [ready]);
@@ -82,7 +90,7 @@ export default function App() {
   useEffect(() => {
     if (!session || !project || signedOut) return;
     if (session.login === 'OFF' || !session.user) {
-      setViewer({ signedIn: false, personId: null });
+      setViewer({ signedIn: false, personId: null, local: session.local === true });
       return;
     }
     const user = session.user;
@@ -128,7 +136,11 @@ export default function App() {
           ))}
         </nav>
         {projects && projects.length > 1 && (
-          <select value={project ?? ''} onChange={(e) => setProject(e.target.value)} aria-label="选择项目">
+          <select value={project ?? ''} onChange={(e) => {
+              localStorage.setItem(PROJECT_KEY, e.target.value);
+              setProject(e.target.value);
+              setSwitches((n) => n + 1);
+            }} aria-label="选择项目">
             {projects.map((p) => (
               <option key={p.key} value={p.key}>
                 {p.name}
@@ -158,14 +170,34 @@ export default function App() {
               用公司账号登录
             </a>
           </div>
-        ) : projects && projects.length === 0 ? (
-          <div className="empty">
-            <strong>还没有项目。</strong>
-            <p>可以先生成一个金融交易系统的演示项目（全部是模拟数据），看看功能地图长什么样。</p>
-            <button onClick={bootstrap} disabled={busy}>
-              {busy ? '正在生成…' : '生成演示项目'}
-            </button>
-          </div>
+        ) : projects && (projects.length === 0 || tab === 'repositories') ? (
+          <>
+            {projects.length === 0 && (
+              <div className="empty">
+                <strong>先接入你的代码仓库。</strong>
+                <p>接入后会从提交记录里找出功能、模块和负责人，不用手工填写。</p>
+                {session?.demo !== false && (
+                  <p>
+                    只想先看看效果？{' '}
+                    <button className="secondary" onClick={bootstrap} disabled={busy}>
+                      {busy ? '正在生成…' : '生成演示项目'}
+                    </button>
+                  </p>
+                )}
+              </div>
+            )}
+            {/* Stays mounted while the first project appears, so its messages are not lost. */}
+            <RepositoriesPage
+              key={switches}
+              project={project}
+              local={session?.local === true}
+              onAdded={() => {
+                setTab('repositories');
+                loadProjects();
+                loadMap();
+              }}
+            />
+          </>
         ) : !map || !viewer ? (
           !error && <p className="muted">加载中…</p>
         ) : (

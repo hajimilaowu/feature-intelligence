@@ -160,7 +160,7 @@ class ScanAndFeatureLifecycleTest extends IntegrationTest {
         assertThatThrownBy(() -> features.create(projectKey, new FeatureService.CreateFeature("bad key", "x", null, null, null, null)))
                 .hasMessageContaining("FT-001");
         assertThatThrownBy(() -> repositories.register(projectKey, "nope", tmp.resolve("missing").toString(), null))
-                .hasMessageContaining("Not a git repository");
+                .hasMessageContaining("不是 Git 仓库");
         features.create(projectKey, new FeatureService.CreateFeature("FT-1", "A", null, null, null, null));
         assertThatThrownBy(() -> features.addDependency(projectKey, "FT-1", "FT-1", null)).hasMessageContaining("itself");
     }

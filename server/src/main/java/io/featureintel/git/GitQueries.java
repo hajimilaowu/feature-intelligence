@@ -28,7 +28,8 @@ public class GitQueries {
     public record ExclusiveChange(long branchId, String sha, Long personId, Long moduleId, int linesChanged, Instant committedAt) {
     }
 
-    private static final String REPO_COLUMNS = "id, project_id, name, location, local_path, default_branch, integration_branches, last_scanned_at";
+    private static final String REPO_COLUMNS = "id, project_id, name, location, local_path, default_branch, integration_branches, last_scanned_at, "
+            + "last_scan_error";
 
     private final JdbcClient jdbc;
 
@@ -187,7 +188,7 @@ public class GitQueries {
         return new CodeRepository(rs.getLong("id"), rs.getLong("project_id"), rs.getString("name"), rs.getString("location"),
                 rs.getString("local_path"), rs.getString("default_branch"),
                 Arrays.stream(rs.getString("integration_branches").split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList(),
-                Sql.instant(rs, "last_scanned_at"));
+                Sql.instant(rs, "last_scanned_at"), rs.getString("last_scan_error"));
     }
 
     static CodeModule mapModule(ResultSet rs, int i) throws SQLException {

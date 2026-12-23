@@ -106,7 +106,7 @@ class FiHookTest(unittest.TestCase):
 
     def run_script(self, *args, stdin=""):
         return subprocess.run([sys.executable, str(HERE / "fi-hook.py"), *args], cwd=self.repo, env=self.env,
-                              input=stdin, capture_output=True, text=True, timeout=30)
+                              input=stdin, capture_output=True, encoding="utf-8", timeout=30)
 
     def install(self, tool):
         r = self.run_script("install", "--tool", tool, "--url", self.server.url, "--project", "fintrade")
@@ -114,6 +114,37 @@ class FiHookTest(unittest.TestCase):
 
     def hook(self, tool, event):
         return self.run_script("hook", tool, stdin=json.dumps(event))
+
+    # ---- encodings
+
+    def test_chinese_text_survives_a_computer_whose_encoding_is_gbk(self):
+        self.install("claude-code")
+        git(self.repo, "checkout", "-q", "-b", "feature/FT-003-对账单")
+        self.env["PYTHONIOENCODING"] = "gbk"
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "record_progress", "arguments": {"summary": "功能进度表完成"}}}
+        r = self.run_script("mcp", stdin=json.dumps(call, ensure_ascii=False) + "\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["result"]["content"][0]["text"], "已记录 功能进度表完成")
+        self.assertEqual(self.server.requests[-1][1]["repository"]["branch"], "feature/FT-003-对账单")
+        event = {"hook_event_name": "SessionStart", "session_id": "s", "cwd": str(self.repo), "source": "启动"}
+        r = self.run_script("hook", "claude-code", stdin=json.dumps(event, ensure_ascii=False))
+        self.assertIn("additionalContext", r.stdout)
+        self.assertEqual(self.server.requests[-1][1]["source"], "启动")
+        self.assertIn("张伟", self.run_script("who", stdin="对账管理页面报错").stdout)
+        self.assertEqual(self.server.requests[-1][1]["question"], "对账管理页面报错")
+
+    def test_install_in_several_repositories_at_once(self):
+        other = self.repo.parent / "other repo"
+        other.mkdir()
+        git(other, "init", "-q")
+        missing = self.repo.parent / "nope"
+        r = self.run_script("install", "--tool", "claude-code", "--url", self.server.url,
+                            "--repo", str(self.repo), "--repo", str(missing), "--repo", str(other))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("nope", r.stderr)
+        for repo in (self.repo, other):
+            self.assertTrue((repo / ".claude" / "settings.local.json").exists())
 
     # ---- parsing
 
@@ -125,6 +156,16 @@ class FiHookTest(unittest.TestCase):
         self.assertEqual(fi_hook.edited_files(event, root), [])
         event = {"cwd": root, "tool_input": {"notebook_path": "analysis/n.ipynb"}}
         self.assertEqual(fi_hook.edited_files(event, root), ["analysis/n.ipynb"])
+
+    def test_an_edit_through_another_name_of_the_folder_still_counts(self):
+        # Windows short names (C:\\Users\\RUNNER~1) and symbolic links: git reports the real path, the tool the other one.
+        alias = self.repo.parent / "alias"
+        try:
+            alias.symlink_to(self.repo, target_is_directory=True)
+        except OSError:
+            self.skipTest("no permission to create symbolic links here")
+        event = {"cwd": str(alias), "tool_input": {"file_path": str(alias / "cashflow" / "New.java")}}
+        self.assertEqual(fi_hook.edited_files(event, str(self.repo.resolve())), ["cashflow/New.java"])
 
     def test_codex_apply_patch_lists_every_touched_file(self):
         patch = "\n".join(["*** Begin Patch", "*** Update File: cashflow/src/A.java", "@@", "-a", "+b",
@@ -144,7 +185,7 @@ class FiHookTest(unittest.TestCase):
 
         self.install("claude-code")
         self.install("claude-code")
-        data = json.loads(settings.read_text())
+        data = json.loads(settings.read_text(encoding="utf-8"))
         self.assertEqual(data["permissions"], {"allow": ["Bash(ls)"]})
         self.assertEqual(sorted(data["hooks"]), ["PostToolUse", "SessionEnd", "SessionStart", "Stop"])
         post = data["hooks"]["PostToolUse"]
@@ -153,21 +194,21 @@ class FiHookTest(unittest.TestCase):
         self.assertEqual(post[1]["matcher"], fi_hook.CLAUDE_EDIT_TOOLS)
         self.assertIn("hook claude-code", post[1]["hooks"][0]["command"])
         self.assertTrue((self.home / "fi-hook.py").exists())
-        exclude = (self.repo / ".git" / "info" / "exclude").read_text().splitlines()
+        exclude = (self.repo / ".git" / "info" / "exclude").read_text(encoding="utf-8").splitlines()
         self.assertEqual(exclude.count("/.claude/settings.local.json"), 1)
         status = subprocess.run(["git", "-C", str(self.repo), "status", "--porcelain"], capture_output=True, text=True)
         self.assertEqual(status.stdout.strip(), "")
-        config = json.loads((self.repo / ".git" / "feature-intelligence.json").read_text())
+        config = json.loads((self.repo / ".git" / "feature-intelligence.json").read_text(encoding="utf-8"))
         self.assertEqual(config, {"url": self.server.url, "project": "fintrade"})
 
         r = self.run_script("uninstall", "--tool", "claude-code")
         self.assertEqual(r.returncode, 0, r.stderr)
-        data = json.loads(settings.read_text())
+        data = json.loads(settings.read_text(encoding="utf-8"))
         self.assertEqual(data["hooks"], {"PostToolUse": [mine]})
 
     def test_codex_install_uses_codex_file_and_short_session_end(self):
         self.install("codex")
-        data = json.loads((self.repo / ".codex" / "hooks.json").read_text())
+        data = json.loads((self.repo / ".codex" / "hooks.json").read_text(encoding="utf-8"))
         self.assertEqual(data["hooks"]["PostToolUse"][0]["matcher"], fi_hook.CODEX_EDIT_TOOLS)
         self.assertEqual(data["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 1)
 
@@ -176,11 +217,11 @@ class FiHookTest(unittest.TestCase):
                                ("pi", ".pi/extensions/feature-intelligence.js")):
             self.install(tool)
             plugin = self.repo / relative
-            source = plugin.read_text()
+            source = plugin.read_text(encoding="utf-8")
             self.assertIn(json.dumps(str(self.home / "fi-hook.py")), source)
             self.assertIn(json.dumps(sys.executable), source)
             self.assertIn(f'const TOOL = "{tool}"', source)
-            exclude = (self.repo / ".git" / "info" / "exclude").read_text().splitlines()
+            exclude = (self.repo / ".git" / "info" / "exclude").read_text(encoding="utf-8").splitlines()
             self.assertIn("/" + relative, exclude)
             r = self.run_script("uninstall", "--tool", tool)
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -280,7 +321,7 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
         self.server.close()
         r = self.hook("claude-code", {"session_id": "abc", "hook_event_name": "SessionStart", "cwd": str(self.repo)})
         self.assertEqual((r.returncode, r.stdout), (0, ""))
-        self.assertIn("SessionStart", (self.home / "hook.log").read_text())
+        self.assertIn("SessionStart", (self.home / "hook.log").read_text(encoding="utf-8"))
 
         r = self.run_script("hook", "claude-code", stdin="not json")
         self.assertEqual(r.returncode, 0)
@@ -295,7 +336,7 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
         self.install("claude-code")
         self.env.pop("FI_TOKEN")
         config_file = self.repo / ".git" / "feature-intelligence.json"
-        self.assertEqual(json.loads(config_file.read_text())["token"], "fi_secret")
+        self.assertEqual(json.loads(config_file.read_text(encoding="utf-8"))["token"], "fi_secret")
         if os.name == "posix":
             self.assertEqual(config_file.stat().st_mode & 0o777, 0o600)
 
@@ -323,11 +364,15 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
         self.assertEqual(path, "/api/v1/harness/lookup")
         self.assertEqual(body["question"], "岗位管理 报错了")
         self.assertEqual(body["project"], "fintrade")
-        self.assertEqual(body["repository"]["root"], str(self.repo.resolve()))
+        self.assertEqual(body["repository"]["root"], self.repo.resolve().as_posix())
 
         trace = "java.lang.IllegalStateException\n\tat com.acme.Foo.bar(Foo.java:3)\n"
         r = self.run_script("who", stdin=trace)
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.server.requests[-1][1]["question"], trace.strip())
+        # Piped from a file with Windows line ends; bytes, because text mode would translate them once more on Windows.
+        subprocess.run([sys.executable, str(HERE / "fi-hook.py"), "who"], cwd=self.repo, env=self.env, timeout=30,
+                       input=trace.replace("\n", "\r\n").encode(), capture_output=True, check=True)
         self.assertEqual(self.server.requests[-1][1]["question"], trace.strip())
 
     def test_who_explains_what_is_missing(self):
@@ -460,19 +505,19 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
     def test_claude_code_install_adds_the_tool_and_the_who_command_and_chat_handle(self):
         r = self.run_script("install", "--tool", "claude-code", "--url", self.server.url, "--chat", "zhangwei")
         self.assertEqual(r.returncode, 0, r.stderr)
-        mcp = json.loads((self.repo / ".mcp.json").read_text())
+        mcp = json.loads((self.repo / ".mcp.json").read_text(encoding="utf-8"))
         server = mcp["mcpServers"]["feature-intelligence"]
         self.assertEqual(server["args"][-1], "mcp")
         self.assertIn("fi-hook.py", server["args"][0])
-        who = (self.repo / ".claude" / "commands" / "who.md").read_text()
+        who = (self.repo / ".claude" / "commands" / "who.md").read_text(encoding="utf-8")
         self.assertIn("find_owner", who)
         self.assertIn("$ARGUMENTS", who)
-        exclude = (self.repo / ".git" / "info" / "exclude").read_text().splitlines()
+        exclude = (self.repo / ".git" / "info" / "exclude").read_text(encoding="utf-8").splitlines()
         self.assertIn("/.mcp.json", exclude)
         self.assertIn("/.claude/commands/who.md", exclude)
         self.assertIn("/.claude/commands/impacts.md", exclude)
-        self.assertIn("update_impact", (self.repo / ".claude" / "commands" / "impacts.md").read_text())
-        self.assertEqual(json.loads((self.home / "config.json").read_text())["chatHandle"], "zhangwei")
+        self.assertIn("update_impact", (self.repo / ".claude" / "commands" / "impacts.md").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads((self.home / "config.json").read_text(encoding="utf-8"))["chatHandle"], "zhangwei")
 
         self.hook("claude-code", {"hook_event_name": "SessionStart", "session_id": "s1", "cwd": str(self.repo)})
         self.assertEqual(self.server.requests[-1][1]["chatHandle"], "zhangwei")
@@ -492,8 +537,8 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
         r = self.run_script("install", "--tool", "claude-code", "--url", self.server.url)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("claude mcp add --scope local", r.stdout)
-        self.assertEqual(json.loads((self.repo / ".mcp.json").read_text()), {"mcpServers": {"team": {"command": "x"}}})
-        self.assertEqual((self.repo / ".claude" / "commands" / "who.md").read_text(), "my own command")
+        self.assertEqual(json.loads((self.repo / ".mcp.json").read_text(encoding="utf-8")), {"mcpServers": {"team": {"command": "x"}}})
+        self.assertEqual((self.repo / ".claude" / "commands" / "who.md").read_text(encoding="utf-8"), "my own command")
 
     def test_codex_install_adds_a_marked_block_once_and_uninstall_removes_only_it(self):
         config = self.user_home / ".codex" / "config.toml"
@@ -501,13 +546,13 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
         config.write_text('model = "gpt-5"\n\n[mcp_servers.other]\ncommand = "other"\n')
         self.install("codex")
         self.install("codex")
-        text = config.read_text()
+        text = config.read_text(encoding="utf-8")
         self.assertEqual(text.count("[mcp_servers.feature-intelligence]"), 1)
         self.assertIn('model = "gpt-5"', text)
         self.assertIn('args = [', text)
         self.assertTrue((self.user_home / ".codex" / "prompts" / "who.md").exists())
         self.run_script("uninstall", "--tool", "codex")
-        text = config.read_text()
+        text = config.read_text(encoding="utf-8")
         self.assertNotIn("feature-intelligence", text)
         self.assertIn("[mcp_servers.other]", text)
         self.assertFalse((self.user_home / ".codex" / "prompts" / "who.md").exists())
@@ -517,13 +562,13 @@ console.log(JSON.stringify({{ opencodeSystem: out.system, piSystem: turn.systemP
         config.parent.mkdir(parents=True)
         config.write_text('{"theme": "dark"}')
         self.install("opencode")
-        data = json.loads(config.read_text())
+        data = json.loads(config.read_text(encoding="utf-8"))
         self.assertEqual(data["theme"], "dark")
         self.assertEqual(data["mcp"]["feature-intelligence"]["type"], "local")
         self.assertEqual(data["mcp"]["feature-intelligence"]["command"][-1], "mcp")
         self.assertTrue((self.repo / ".opencode" / "command" / "who.md").exists())
         self.run_script("uninstall", "--tool", "opencode")
-        self.assertNotIn("feature-intelligence", json.loads(config.read_text()).get("mcp", {}))
+        self.assertNotIn("feature-intelligence", json.loads(config.read_text(encoding="utf-8")).get("mcp", {}))
 
     def test_no_agent_tools_installs_only_the_hooks(self):
         r = self.run_script("install", "--tool", "claude-code", "--url", self.server.url, "--no-agent-tools")

@@ -36,6 +36,10 @@ final class LocalMode {
     static Map<String, String> start(Path home) {
         try {
             Path data = home.resolve("pgdata");
+            // Keep the unpacked PostgreSQL next to its data: the temp folder gets cleaned up while it is in use.
+            if (System.getProperty("ot.epg.working-dir") == null) {
+                System.setProperty("ot.epg.working-dir", home.resolve("postgres").toString());
+            }
             Files.createDirectories(home);
             EmbeddedPostgres postgres = EmbeddedPostgres.builder()
                     .setDataDirectory(data)
@@ -58,8 +62,12 @@ final class LocalMode {
             throw new UncheckedIOException("Could not start the bundled PostgreSQL in " + home
                     + " (is another copy already running?)", e);
         } catch (IllegalStateException e) {
-            throw new IllegalStateException("This jar has no PostgreSQL inside; build it with "
-                    + "mvn -Pwith-web,standalone package, or run without --local and set FI_DB_URL", e);
+            if (String.valueOf(e.getMessage()).contains("Missing embedded postgres binaries")) {
+                throw new IllegalStateException("This jar has no PostgreSQL inside; build it with "
+                        + "mvn -Pwith-web,standalone package, or run without --local and set FI_DB_URL", e);
+            }
+            throw new IllegalStateException("The bundled PostgreSQL could not start with its data in " + home
+                    + "; its own messages are above", e);
         }
     }
 
@@ -73,6 +81,8 @@ final class LocalMode {
         p.put("FI_INGEST_AUTH", "off");
         p.put("FI_SCAN_INTERVAL", "2m");
         p.put("FI_GIT_WORKSPACE", home.resolve("work").toString());
+        p.put("FI_GIT_AUTO_FETCH", "true");
+        p.put("FI_LOCAL", "true");
         p.put("server.address", "127.0.0.1");
         return p;
     }
