@@ -70,7 +70,9 @@ def check(condition: bool, what: str) -> None:
 def main(jar: str) -> None:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
-    base = Path(tempfile.mkdtemp(prefix="fi smoke "))
+    # Not mkdtemp: on Windows it makes a folder that PostgreSQL, which gives up administrator rights, cannot open.
+    base = Path(tempfile.gettempdir()).resolve() / f"fi smoke {os.getpid()}-{int(time.time())}"
+    base.mkdir()
     home, own = base / "home", base / "own"
     home.mkdir()
     origin, colleague, mine = base / "origin.git", base / "colleague", own / "pay"

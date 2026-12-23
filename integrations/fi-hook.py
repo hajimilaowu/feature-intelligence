@@ -186,7 +186,13 @@ def relative_to_root(path: str, root: str, cwd: str) -> str | None:
     except ValueError:  # different drive on Windows
         return None
     if rel.startswith(".."):
-        return None
+        # The same folder can have two names: a symbolic link, or a Windows short name such as C:\\Users\\ZHANGW~1.
+        try:
+            rel = os.path.relpath(os.path.realpath(str(p)), os.path.realpath(root))
+        except (OSError, ValueError):
+            return None
+        if rel.startswith(".."):
+            return None
     return rel.replace(os.sep, "/")
 
 
